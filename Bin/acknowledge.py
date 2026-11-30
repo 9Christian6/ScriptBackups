@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 REMINDER_SCRIPT = "/home/christian/Bin/reminderScript.py"
-TAGESLISTEN_DIRECTORY = Path("/home/christian/Documents/Tageslisten")
+TAGESLISTE_PATH = Path("/home/christian/Documents/Tageslisten/Tagesliste.txt")
 ROFI_INPUT_THEME = "/home/christian/.config/rofi/themes/command-palette.rasi"
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
@@ -91,12 +91,7 @@ def select_pending_event() -> tuple[str, str] | None:
 
 def handle_tagesliste() -> None:
     """Date the daily list, open it for editing, and show its Polybar module."""
-    file_path = TAGESLISTEN_DIRECTORY / f"Tagesliste_{datetime.today():%d.%m.%Y}.txt"
-    for entry in TAGESLISTEN_DIRECTORY.iterdir():
-        if entry.name.startswith("Tagesliste"):
-            entry.rename(file_path)
-
-    subprocess.run(["kitty", "-e", "nvim", str(file_path)], check=False)
+    subprocess.run(["kitty", "-e", "/snap/bin/nvim", TAGESLISTE_PATH], check=False)
     subprocess.run(["polybar-msg", "action", "#tageslisten.show"], check=False)
 
 
@@ -216,12 +211,7 @@ def reset_event() -> None:
     notify(run_command([REMINDER_SCRIPT, "reset", event_id]))
 
 
-def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] == "ack":
-        action = "Acknowledge"
-    else:
-        action = select_option(["Acknowledge", "Add", "Delete", "Dismiss", "Reset"])
-
+def handle_action(action):
     if action == "Acknowledge":
         acknowledge_event()
 
@@ -236,6 +226,13 @@ def main() -> None:
 
     elif action == "Reset":
         reset_event()
+
+
+def main() -> None:
+    action = select_option(["Acknowledge", "Add", "Delete", "Dismiss", "Reset"])
+    if len(sys.argv) > 1 and sys.argv[1] == "ack":
+        action = "Acknowledge"
+    handle_action(action)
 
 
 if __name__ == "__main__":
