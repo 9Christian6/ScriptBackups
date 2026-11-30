@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 import subprocess
 import sys
+import os
 
 REMINDER_SCRIPT = "/home/christian/Bin/reminderScript.py"
 TAGESLISTE_PATH = Path("/home/christian/Documents/Tageslisten/Tagesliste.txt")
@@ -91,8 +92,11 @@ def select_pending_event() -> tuple[str, str] | None:
 
 def handle_tagesliste() -> None:
     """Date the daily list, open it for editing, and show its Polybar module."""
-    subprocess.run(["kitty", "-e", "/snap/bin/nvim", TAGESLISTE_PATH], check=False)
-    subprocess.run(["polybar-msg", "action", "#tageslisten.show"], check=False)
+    os.popen(f"/home/christian/Bin/kitty -e /snap/bin/nvim {TAGESLISTE_PATH}").read()
+    subprocess.run(
+        ["polybar-msg", "action", "#tageslisten.reset"],
+        check=False,
+    )
 
 
 def acknowledge_event() -> None:
