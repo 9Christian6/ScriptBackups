@@ -105,6 +105,8 @@ def handle_args(args):
             sys.stderr.write("Invalid time format. Use HH:MM[:SS].\n")
             sys.exit(1)
 
+    write_end_time_to_file(target.strftime("%H:%M:%S"))
+
     if args.message:
         write_message_to_file(args.message)
 
@@ -226,6 +228,11 @@ def write_time_to_file(time_str):
 def write_message_to_file(message):
     with open("/home/christian/Bin/timerMessage", "w") as f:
         f.write(message + "\n")
+
+
+def write_end_time_to_file(end_time_str):
+    with open("/home/christian/Bin/timerEndTime", "w") as f:
+        f.write(end_time_str + "\n")
 
 
 def notify(message, reading="", sound=True):
