@@ -10,10 +10,13 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 import i3ipc
+from Xlib import X, display, error
+from Xlib.protocol import event
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -332,14 +335,41 @@ class WorkspaceHistoryServer:
 
         target_snapshot = self.history[target_index]
         active_outputs = {output.name for output in self.i3.get_outputs() if output.active}
+        workspaces = [(self._workspace_num_from_event(workspace), workspace)
+                      for workspace in self.i3.get_workspaces()]
+        existing_outputs = {number: workspace.output for number, workspace in workspaces}
+        visible_workspaces = {workspace.output: number for number, workspace in workspaces
+                              if workspace.visible}
+        current_focus, focused_output = next(
+                ((number, workspace.output) for number, workspace in workspaces if workspace.focused),
+                (None, None),
+                )
 
-        # Restore visible workspaces on outputs first, then focused workspace last.
-        for output_name, workspace_num in target_snapshot["outputs"].items():
-            if output_name not in active_outputs:
-                continue
-            escaped_output_name = output_name.replace('"', '\\"')
-            self.i3.command(f'focus output "{escaped_output_name}"; workspace number {workspace_num}')
-        self.i3.command(f"workspace number {target_snapshot['focused_workspace']}")
+        focused_workspace = target_snapshot["focused_workspace"]
+        saved_outputs = target_snapshot["outputs"]
+        changes = [(output, number) for output, number in saved_outputs.items()
+                   if output in active_outputs and number != focused_workspace
+                   and visible_workspaces.get(output) != number]
+        if changes and focused_workspace == current_focus:
+            output, number = changes[0]
+            previous = visible_workspaces.get(output)
+            if previous is not None:
+                self._hint_workspace_slide(previous, number)
+
+        target_output = next((output for output, number in saved_outputs.items()
+                              if output in active_outputs and number == focused_workspace), None)
+        changes.append((target_output, focused_workspace))
+
+        # Use the same command as the numbered i3 bindings. Extra focus hops
+        # publish intermediate desktop changes that can disrupt picom's slide.
+        commands = []
+        for output, number in changes:
+            if number not in existing_outputs and output is not None and output != focused_output:
+                escaped_output = output.replace('"', '\\"')
+                commands.append(f'focus output "{escaped_output}"')
+            commands.append(f"workspace number {number}")
+            focused_output = existing_outputs.get(number, output or focused_output)
+        self.i3.command("; ".join(commands))
 
         # Queued focus events will see the actual restored layout, even if a
         # saved output was disconnected. Record the next distinct layout.
@@ -347,6 +377,22 @@ class WorkspaceHistoryServer:
         self.index = target_index
         self._write_state()
         return f"ok: {target_snapshot['focused_workspace']}"
+
+    def _hint_workspace_slide(self, previous: int, target: int) -> None:
+        # A restore can change another output and return focus to the same
+        # desktop. Picom then needs a direction even when EWMH's value is unchanged.
+        try:
+            with closing(display.Display()) as connection:
+                root = connection.screen().root
+                message = event.ClientMessage(
+                        window=root,
+                        client_type=connection.intern_atom("_PICOM_WORKSPACE_SWITCH"),
+                        data=(32, [1 if target < previous else 2, 0, 0, 0, 0]),
+                        )
+                root.send_event(message, event_mask=X.PropertyChangeMask)
+                connection.sync()
+        except (error.DisplayError, error.ConnectionClosedError, OSError) as exc:
+            print(f"workspace history could not signal picom: {exc}", file=sys.stderr)
 
     def _status_string(self) -> str:
         if self.index < 0 or self.index >= len(self.history):
