@@ -40,7 +40,7 @@ class WorkspaceHistoryServer:
 
         self.history: list[dict[str, Any]] = []
         self.index: int = -1
-        self.suppress_target_snapshot: dict[str, Any] | None = None
+        self.last_observed_snapshot: dict[str, Any] | None = None
 
         self.i3 = i3ipc.Connection()
         self.server_socket: socket.socket | None = None
@@ -186,13 +186,9 @@ class WorkspaceHistoryServer:
 
     def _sync_with_current_workspace(self) -> None:
         current = self._get_current_snapshot()
-        if current is None:
-            return
-
-        if self.index >= 0 and self.index < len(self.history) and self.history[self.index] == current:
-            return
-
-        self._record_snapshot(current)
+        if current is not None and (self.index < 0 or self.history[self.index] != current):
+            self._record_snapshot(current)
+        self.last_observed_snapshot = current
 
     def _get_current_snapshot(self) -> dict[str, Any] | None:
         workspaces = self.i3.get_workspaces()
@@ -335,15 +331,21 @@ class WorkspaceHistoryServer:
             return "error: upper boundary reached"
 
         target_snapshot = self.history[target_index]
-        self.index = target_index
-        self.suppress_target_snapshot = target_snapshot
-        self._write_state()
+        active_outputs = {output.name for output in self.i3.get_outputs() if output.active}
 
         # Restore visible workspaces on outputs first, then focused workspace last.
         for output_name, workspace_num in target_snapshot["outputs"].items():
+            if output_name not in active_outputs:
+                continue
             escaped_output_name = output_name.replace('"', '\\"')
             self.i3.command(f'focus output "{escaped_output_name}"; workspace number {workspace_num}')
         self.i3.command(f"workspace number {target_snapshot['focused_workspace']}")
+
+        # Queued focus events will see the actual restored layout, even if a
+        # saved output was disconnected. Record the next distinct layout.
+        self.last_observed_snapshot = self._get_current_snapshot()
+        self.index = target_index
+        self._write_state()
         return f"ok: {target_snapshot['focused_workspace']}"
 
     def _status_string(self) -> str:
@@ -356,17 +358,13 @@ class WorkspaceHistoryServer:
                 )
 
     def _on_workspace_focus(self, _i3: i3ipc.Connection, _event: Any) -> None:
-        current_snapshot = self._get_current_snapshot()
-        if current_snapshot is None:
-            return
-
         with self.lock:
-            if self.suppress_target_snapshot is not None:
-                if current_snapshot == self.suppress_target_snapshot:
-                    self.suppress_target_snapshot = None
+            current_snapshot = self._get_current_snapshot()
+            if current_snapshot is None or current_snapshot == self.last_observed_snapshot:
                 return
 
             self._record_snapshot(current_snapshot)
+            self.last_observed_snapshot = current_snapshot
 
     def _workspace_num_from_event(self, workspace_obj: Any) -> int | None:
         if workspace_obj is None:
