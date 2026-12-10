@@ -17,7 +17,8 @@ MAX_TEXT = 128 * 1024
 
 def kitty_binary():
     import shutil
-    return shutil.which("kitten") or str(Path.home() / "Opt/kitty/bin/kitten")
+    local_kitten = str(Path.home() / ".local/bin/kitten")
+    return shutil.which(local_kitten) or shutil.which("kitten") or local_kitten
 
 
 def remove_request(directory):
