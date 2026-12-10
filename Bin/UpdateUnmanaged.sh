@@ -5,6 +5,8 @@ venv="$HOME/Opt/PythonEnvs/myVirtualEnv"
 npm_prefix="$HOME/.npm-global"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/update-unmanaged"
 failures=()
+step_lengths=()
+step_arguments=()
 privileged=(sudo)
 deb_options=()
 
@@ -38,13 +40,30 @@ case ${1:-} in
     *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
 esac
 
-run() {
-    local label=$1
-    shift
-    printf '\n== %s ==\n' "$label"
-    if ! "$@"; then
-        printf 'Update failed: %s\n' "$label" >&2
+queue_step() {
+    step_lengths+=("$#")
+    step_arguments+=("$@")
+}
+
+run_step() {
+    local step=$1 total=$2 label=$3 started=$SECONDS
+    shift 3
+    printf '\n[%d/%d] %s\n' "$step" "$total" "$label"
+    if "$@"; then
+        printf '[%d/%d] Finished %s (%ds)\n' "$step" "$total" "$label" "$((SECONDS - started))"
+    else
+        printf '[%d/%d] Needs attention: %s (%ds)\n' "$step" "$total" "$label" "$((SECONDS - started))" >&2
         failures+=("$label")
+    fi
+}
+
+download() {
+    local destination=$1 url=$2 timeout=$3 label=$4
+    printf 'Downloading %s\n' "$label"
+    if [[ -t 2 ]]; then
+        fetch --no-silent --progress-bar --max-time "$timeout" -o "$destination" "$url"
+    else
+        fetch --max-time "$timeout" -o "$destination" "$url"
     fi
 }
 
@@ -79,6 +98,7 @@ newer() {
         printf 'Already current (%s).\n' "$2"
         return 1
     fi
+    printf 'Update available (%s to %s).\n' "$2" "$1"
 }
 
 update_kitty() {
@@ -87,7 +107,7 @@ update_kitty() {
     version=$(fetch --max-time 30 https://sw.kovidgoyal.net/kitty/current-version.txt) || return
     newer "$version" "$installed" || { result=$?; return "$((result == 2))"; }
     download="$workdir/kitty-installer.sh"
-    fetch --max-time 60 -o "$download" https://sw.kovidgoyal.net/kitty/installer.sh &&
+    download "$download" https://sw.kovidgoyal.net/kitty/installer.sh 60 'kitty installer' &&
         sh "$download" "dest=$HOME/.local" "installer=version-$version" launch=n
 }
 
@@ -103,7 +123,7 @@ download_asset() {
         printf 'Missing verified release metadata for %s\n' "$name" >&2
         return 1
     fi
-    fetch --max-time 900 -o "$destination" "$url" &&
+    download "$destination" "$url" 900 "$name" &&
         printf '%s  %s\n' "${digest#sha256:}" "$destination" | sha256sum --check --status
 }
 
@@ -162,7 +182,7 @@ update_vendor_deb() {
     repository_version=$(apt-cache madison "$package") || return
     [[ -z $repository_version ]] || return 0
     installed=$(dpkg-query -W -f='${Version}' "$package") || return
-    fetch --max-time 240 -o "$deb" "$url" || return
+    download "$deb" "$url" 240 "$package package" || return
     [[ $(dpkg-deb -f "$deb" Package) == "$package" &&
        $(dpkg-deb -f "$deb" Architecture) == "$(dpkg --print-architecture)" ]] || return 1
     version=$(dpkg-deb -f "$deb" Version) || return
@@ -238,6 +258,7 @@ update_source() (
         return 1
     fi
     current=$(git rev-parse HEAD) || return
+    printf 'Checking the configured upstream branch.\n'
     git fetch --no-tags || return
     upstream=$(git rev-parse '@{upstream}') || return
     if [[ $current != "$upstream" ]]; then
@@ -251,6 +272,7 @@ update_source() (
         fi
     fi
     if [[ -f $pending || ! -x $binary ]]; then
+        printf 'Building %s.\n' "$name"
         "$@" && rm -f -- "$pending"
     else
         printf 'Already current for the configured branch.\n'
@@ -274,31 +296,43 @@ update_lean() {
     "$HOME/.elan/bin/elan" self update && "$HOME/.elan/bin/elan" update
 }
 
-[[ ! -x $HOME/.local/kitty.app/bin/kitty ]] || run kitty update_kitty
-[[ ! -x /usr/local/bin/ollama ]] || run Ollama update_ollama
-[[ ! -x /usr/local/bin/llmfit ]] || run llmfit update_llmfit
-[[ ! -x $HOME/Bin/bw ]] || run 'Bitwarden CLI' update_bw
-run Zoom update_vendor_deb zoom https://zoom.us/client/latest/zoom_amd64.deb
-run TeamViewer update_vendor_deb teamviewer https://download.teamviewer.com/download/linux/teamviewer_amd64.deb
-[[ ! -x $npm_prefix/bin/npm ]] || run 'npm and Codex CLI' update_npm
-[[ ! -x $HOME/.local/bin/uv ]] || run 'uv and tools' update_uv
-[[ ! -x $venv/bin/pipx ]] || run 'pipx apps and tldr' update_python_apps
-[[ ! -x $HOME/Opt/miniconda3/bin/conda ]] || run Conda "$HOME/Opt/miniconda3/bin/conda" update -n base --yes conda
-[[ ! -x /usr/bin/rustup ]] || run 'Rust toolchains' /usr/bin/rustup update --no-self-update
-[[ ! -x $HOME/.elan/bin/elan ]] || run 'Lean toolchains' update_lean
+[[ ! -x $HOME/.local/kitty.app/bin/kitty ]] || queue_step kitty update_kitty
+[[ ! -x /usr/local/bin/ollama ]] || queue_step Ollama update_ollama
+[[ ! -x /usr/local/bin/llmfit ]] || queue_step llmfit update_llmfit
+[[ ! -x $HOME/Bin/bw ]] || queue_step 'Bitwarden CLI' update_bw
+queue_step Zoom update_vendor_deb zoom https://zoom.us/client/latest/zoom_amd64.deb
+queue_step TeamViewer update_vendor_deb teamviewer https://download.teamviewer.com/download/linux/teamviewer_amd64.deb
+[[ ! -x $npm_prefix/bin/npm ]] || queue_step 'npm and Codex CLI' update_npm
+[[ ! -x $HOME/.local/bin/uv ]] || queue_step 'uv and tools' update_uv
+[[ ! -x $venv/bin/pipx ]] || queue_step 'pipx apps and tldr' update_python_apps
+[[ ! -x $HOME/Opt/miniconda3/bin/conda ]] || queue_step Conda "$HOME/Opt/miniconda3/bin/conda" update -n base --yes conda
+[[ ! -x /usr/bin/rustup ]] || queue_step 'Rust toolchains' /usr/bin/rustup update --no-self-update
+[[ ! -x $HOME/.elan/bin/elan ]] || queue_step 'Lean toolchains' update_lean
 
-[[ ! -d $HOME/Opt/picom-animations/.git ]] || run picom update_source picom-animations build/src/picom ninja -C build
-[[ ! -d $HOME/Opt/polybar/.git ]] || run Polybar update_source polybar build/bin/polybar cmake --build build
-[[ ! -d $HOME/Opt/helix/.git ]] || run Helix update_source helix target/release/hx cargo build --release --locked -p helix-term
-[[ ! -d $HOME/Opt/weathr/.git ]] || run weathr update_source weathr "$HOME/.cargo/bin/weathr" cargo install --path . --locked --force
-[[ ! -d $HOME/Opt/diff-so-fancy/.git ]] || run diff-so-fancy update_source diff-so-fancy diff-so-fancy true
-[[ ! -d $HOME/Opt/eepers/.git ]] || run Eepers update_source eepers eepers-linux \
+[[ ! -d $HOME/Opt/picom-animations/.git ]] || queue_step picom update_source picom-animations build/src/picom ninja -C build
+[[ ! -d $HOME/Opt/polybar/.git ]] || queue_step Polybar update_source polybar build/bin/polybar cmake --build build
+[[ ! -d $HOME/Opt/helix/.git ]] || queue_step Helix update_source helix target/release/hx cargo build --release --locked -p helix-term
+[[ ! -d $HOME/Opt/weathr/.git ]] || queue_step weathr update_source weathr "$HOME/.cargo/bin/weathr" cargo install --path . --locked --force
+[[ ! -d $HOME/Opt/diff-so-fancy/.git ]] || queue_step diff-so-fancy update_source diff-so-fancy diff-so-fancy true
+[[ ! -d $HOME/Opt/eepers/.git ]] || queue_step Eepers update_source eepers eepers-linux \
     gnatmake -f -O3 -Wall -Wextra -gnat2012 -o eepers-linux eepers.adb -bargs \
     -static -largs -L./raylib/raylib-5.0_linux_amd64/lib/ -l:libraylib.a -lm -pthread
 for app in workstyle polybar-nvidiatop gridcraft photocraft effectcraft filmcraft; do
-    [[ ! -d $HOME/Opt/$app/.git ]] || run "$app" update_source "$app" "target/release/$app" cargo build --release --locked
+    [[ ! -d $HOME/Opt/$app/.git ]] || queue_step "$app" update_source "$app" "target/release/$app" cargo build --release --locked
 done
 
+total=${#step_lengths[@]}
+printf 'Checking %d unmanaged update steps.\n' "$total"
+step=0
+offset=0
+for length in "${step_lengths[@]}"; do
+    step=$((step + 1))
+    run_step "$step" "$total" "${step_arguments[@]:offset:length}"
+    offset=$((offset + length))
+done
+
+printf '\nFinished %d/%d steps. %d need attention.\n' "$((total - ${#failures[@]}))" \
+    "$total" "${#failures[@]}"
 printf '\nZed and Claude Code update themselves. For other manual updates, see %s --list.\n' "${0##*/}"
 if ((${#failures[@]})); then
     printf 'Updates requiring attention: %s\n' "${failures[*]}" >&2
