@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 
-export VIFM_PREVIEW_BINARY="${OPT:-$HOME/Opt}/vifm/vifm"
+export VIFM_PREVIEW_BINARY="/usr/bin/vifm"
 if [[ ! -x "$VIFM_PREVIEW_BINARY" ]]; then
   printf "vifm isn't installed at %s\n" "$VIFM_PREVIEW_BINARY" >&2
   exit 1
