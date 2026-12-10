@@ -5,6 +5,8 @@ venv="$HOME/Opt/PythonEnvs/myVirtualEnv"
 npm_prefix="$HOME/.npm-global"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/update-unmanaged"
 failures=()
+privileged=(sudo)
+deb_options=()
 
 inventory() {
     cat <<'LIST'
@@ -24,7 +26,14 @@ LIST
 
 case ${1:-} in
     --list) inventory; exit ;;
-    --help|-h) printf 'Usage: %s [--list]\n' "${0##*/}"; exit ;;
+    --help|-h) printf 'Usage: %s [--list|--noninteractive]\n' "${0##*/}"; exit ;;
+    --noninteractive)
+        privileged+=(--non-interactive)
+        deb_options=(--assume-yes -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+        export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l PIP_NO_INPUT=1
+        export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes"
+        exec </dev/null
+        ;;
     '') ;;
     *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
 esac
@@ -110,8 +119,8 @@ update_llmfit() {
         tar -xzf "$stage/release.tar.gz" -C "$stage" || return
     binary=$(find "$stage" -type f -name llmfit -print -quit) || return
     [[ -n $binary ]] && "$binary" --version &&
-        sudo install -m 0755 "$binary" /usr/local/bin/.llmfit-update &&
-        sudo mv -Tf /usr/local/bin/.llmfit-update /usr/local/bin/llmfit
+        "${privileged[@]}" install -m 0755 "$binary" /usr/local/bin/.llmfit-update &&
+        "${privileged[@]}" mv -Tf /usr/local/bin/.llmfit-update /usr/local/bin/llmfit
 }
 
 update_bw() {
@@ -158,7 +167,8 @@ update_vendor_deb() {
        $(dpkg-deb -f "$deb" Architecture) == "$(dpkg --print-architecture)" ]] || return 1
     version=$(dpkg-deb -f "$deb" Version) || return
     if dpkg --compare-versions "$version" gt "$installed"; then
-        sudo apt-get install "$deb"
+        "${privileged[@]}" env DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-dialog}" \
+            NEEDRESTART_MODE="${NEEDRESTART_MODE:-}" apt-get "${deb_options[@]}" install "$deb"
     else
         printf 'Already current (%s).\n' "$installed"
     fi
@@ -174,7 +184,7 @@ update_ollama() {
         result=$?
         ((result == 1)) || return 1
         if [[ -f $state/ollama-restart ]]; then
-            sudo systemctl try-restart ollama.service && rm -f -- "$state/ollama-restart" || return
+            "${privileged[@]}" systemctl try-restart ollama.service && rm -f -- "$state/ollama-restart" || return
         fi
         return 0
     }
@@ -184,7 +194,7 @@ update_ollama() {
         tar --zstd -xf "$workdir/ollama.tar.zst" -C "$stage" &&
         [[ -x $stage/bin/ollama && -d $stage/lib/ollama ]] || return 1
     # Stage both system filesystems before swapping. Preserve the existing unit and models.
-    sudo /bin/bash -s -- "$stage" <<'INSTALL' || return
+    "${privileged[@]}" /bin/bash -s -- "$stage" <<'INSTALL' || return
 set -eu
 stage=$1
 lib=$(mktemp -d /usr/local/lib/.ollama-update.XXXXXXXX)
@@ -213,7 +223,7 @@ mv -Tf -- "$bin" /usr/local/bin/ollama
 swapped=true
 INSTALL
     touch -- "$state/ollama-restart" &&
-        sudo systemctl try-restart ollama.service && rm -f -- "$state/ollama-restart"
+        "${privileged[@]}" systemctl try-restart ollama.service && rm -f -- "$state/ollama-restart"
 }
 
 update_source() (
