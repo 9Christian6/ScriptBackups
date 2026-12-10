@@ -188,7 +188,8 @@ update_vendor_deb() {
     version=$(dpkg-deb -f "$deb" Version) || return
     if dpkg --compare-versions "$version" gt "$installed"; then
         "${privileged[@]}" env DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-dialog}" \
-            NEEDRESTART_MODE="${NEEDRESTART_MODE:-}" apt-get "${deb_options[@]}" install "$deb"
+            NEEDRESTART_MODE="${NEEDRESTART_MODE:-}" apt-get "${deb_options[@]}" \
+            --no-remove -o APT::Get::AutomaticRemove=false install "$deb"
     else
         printf 'Already current (%s).\n' "$installed"
     fi
