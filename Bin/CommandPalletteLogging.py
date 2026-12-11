@@ -119,6 +119,9 @@ def run_rofi_prompt(history_commands):
         "-dmenu",
         "-i",
         "-no-sort",
+        # Treat shell flags like --help as search text.
+        "-matching-negate-char",
+        r"\x0",
         "-p",
         "Run in ZSH:",
         "-mesg",
