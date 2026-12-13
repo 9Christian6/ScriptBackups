@@ -10,7 +10,21 @@ const status = $('#status')
 const login = $('#login')
 const editor = $('#editor')
 const form = $('#event-form')
+const settings = $('#settings')
+const preferencesForm = $('#preferences-form')
+const settingsMessage = $('#settings-message')
 const credentials = JSON.parse(sessionStorage.getItem('calendarCredentials') || 'null')
+const defaultPreferences = { defaultView: 'timeGridWeek', firstDay: 1, hourCycle: '24', weekends: true }
+let preferences
+try {
+  preferences = { ...defaultPreferences, ...JSON.parse(localStorage.getItem('calendarPreferences') || '{}') }
+} catch {
+  preferences = { ...defaultPreferences }
+}
+if (!['timeGridWeek', 'dayGridMonth', 'timeGridDay'].includes(preferences.defaultView)) preferences.defaultView = defaultPreferences.defaultView
+if (![0, 1, 6].includes(preferences.firstDay)) preferences.firstDay = defaultPreferences.firstDay
+if (!['12', '24'].includes(preferences.hourCycle)) preferences.hourCycle = defaultPreferences.hourCycle
+if (typeof preferences.weekends !== 'boolean') preferences.weekends = defaultPreferences.weekends
 let auth = credentials
 let collections = []
 let selectedEvent = null
@@ -34,6 +48,7 @@ const dav = 'DAV:'
 const caldav = 'urn:ietf:params:xml:ns:caldav'
 
 async function loadCalendars() {
+  const previous = new Map(collections.map(collection => [collection.href, collection.enabled]))
   const user = encodeURIComponent(auth.username)
   const response = await request(`/caldav/principal/${user}/`, {
     method: 'PROPFIND', headers: { Depth: '1', 'Content-Type': 'application/xml' },
@@ -43,7 +58,7 @@ async function loadCalendars() {
   collections = elements(xml, dav, 'response').filter(item => elements(item, caldav, 'calendar').length).map(item => {
     const href = elements(item, dav, 'href')[0].textContent
     const older = href.includes('/recovered-57e7dc08/')
-    return { href, name: elements(item, dav, 'displayname')[0]?.textContent || (older ? 'Older calendar copy' : href.includes('/recovered-2250e733/') ? 'Personal (recovered)' : decodeURIComponent(href.split('/').filter(Boolean).at(-1))), enabled: !older }
+    return { href, name: elements(item, dav, 'displayname')[0]?.textContent || (older ? 'Older calendar copy' : href.includes('/recovered-2250e733/') ? 'Personal (recovered)' : decodeURIComponent(href.split('/').filter(Boolean).at(-1))), enabled: previous.has(href) ? previous.get(href) : !older }
   })
   const list = $('#calendars')
   list.replaceChildren()
@@ -58,6 +73,7 @@ async function loadCalendars() {
     form.elements.calendar.add(new Option(collection.name, collection.href))
   }
   if (!collections.length) status.textContent = 'No calendars found. Create one in Calendar settings.'
+  renderSettingsCalendars()
 }
 
 function toIcalUtc(date) {
@@ -100,7 +116,9 @@ async function getEvents(range) {
 }
 
 const calendar = new Calendar($('#calendar'), {
-  plugins: [dayGridPlugin, timeGridPlugin, interactionPlugin], initialView: 'timeGridWeek', firstDay: 1,
+  plugins: [dayGridPlugin, timeGridPlugin, interactionPlugin], initialView: preferences.defaultView, firstDay: preferences.firstDay,
+  weekends: preferences.weekends, eventTimeFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
+  slotLabelFormat: { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' },
   height: '100%', nowIndicator: true, selectable: true,
   headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' },
   events: (range, success, failure) => getEvents(range).then(success).catch(error => { status.textContent = error.message; failure(error) }),
@@ -108,6 +126,127 @@ const calendar = new Calendar($('#calendar'), {
   eventClick: info => openEditor(info.event)
 })
 calendar.render()
+
+function escapeXml(value) {
+  return value.replace(/[<>&"']/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[char])
+}
+
+function newId() {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 15) | 64
+  bytes[8] = (bytes[8] & 63) | 128
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+function renderSettingsCalendars() {
+  const list = $('#settings-calendars')
+  list.replaceChildren()
+  for (const collection of collections) {
+    const row = document.createElement('form')
+    row.className = 'settings-calendar-row'
+    const name = document.createElement('input')
+    name.value = collection.name
+    name.required = true
+    name.maxLength = 120
+    name.setAttribute('aria-label', `Name of ${collection.name}`)
+    const rename = document.createElement('button')
+    rename.type = 'submit'
+    rename.textContent = 'Rename'
+    const exportButton = document.createElement('button')
+    exportButton.type = 'button'
+    exportButton.textContent = 'Export .ics'
+    exportButton.addEventListener('click', async () => {
+      exportButton.disabled = true
+      try {
+        const response = await request(collection.href)
+        const blob = await response.blob()
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `${collection.name.replace(/[\\/\x00-\x1f]/g, '_')}.ics`
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+        settingsMessage.textContent = 'Calendar export downloaded.'
+      } catch (error) {
+        settingsMessage.textContent = `Export failed. ${error.message}`
+      } finally {
+        exportButton.disabled = false
+      }
+    })
+    row.addEventListener('submit', async event => {
+      event.preventDefault()
+      const newName = name.value.trim()
+      if (!newName) { name.setCustomValidity('Enter a calendar name.'); name.reportValidity(); return }
+      name.setCustomValidity('')
+      rename.disabled = true
+      try {
+        const response = await request(collection.href, {
+          method: 'PROPPATCH', headers: { 'Content-Type': 'application/xml' },
+          body: `<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:"><d:set><d:prop><d:displayname>${escapeXml(newName)}</d:displayname></d:prop></d:set></d:propertyupdate>`
+        })
+        const xml = new DOMParser().parseFromString(await response.text(), 'application/xml')
+        const propertyStatus = elements(xml, dav, 'propstat').find(item => elements(item, dav, 'displayname').length)
+        const statusText = propertyStatus && elements(propertyStatus, dav, 'status')[0]?.textContent
+        if (!statusText || !/\s2\d\d\s/.test(statusText)) throw new Error('The server did not accept the calendar name.')
+        await loadCalendars()
+        settingsMessage.textContent = 'Calendar renamed.'
+      } catch (error) {
+        settingsMessage.textContent = `Rename failed. ${error.message}`
+      } finally {
+        rename.disabled = false
+      }
+    })
+    name.addEventListener('input', () => name.setCustomValidity(''))
+    row.append(name, rename, exportButton)
+    list.append(row)
+  }
+}
+
+$('#open-settings').addEventListener('click', () => {
+  preferencesForm.elements.defaultView.value = preferences.defaultView
+  preferencesForm.elements.firstDay.value = String(preferences.firstDay)
+  preferencesForm.elements.hourCycle.value = preferences.hourCycle
+  preferencesForm.elements.weekends.checked = preferences.weekends
+  $('#caldav-url').value = `${location.origin}/caldav/principal/${encodeURIComponent(auth.username)}/`
+  $('#connection-note').textContent = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+    ? 'For another device, replace the local address with this computer’s network address.' : ''
+  settingsMessage.textContent = ''
+  renderSettingsCalendars()
+  settings.showModal()
+})
+$('#close-settings').addEventListener('click', () => settings.close())
+preferencesForm.addEventListener('submit', event => {
+  event.preventDefault()
+  preferences = { defaultView: preferencesForm.elements.defaultView.value, firstDay: Number(preferencesForm.elements.firstDay.value), hourCycle: preferencesForm.elements.hourCycle.value, weekends: preferencesForm.elements.weekends.checked }
+  localStorage.setItem('calendarPreferences', JSON.stringify(preferences))
+  calendar.setOption('firstDay', preferences.firstDay)
+  calendar.setOption('weekends', preferences.weekends)
+  calendar.setOption('eventTimeFormat', { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' })
+  calendar.setOption('slotLabelFormat', { hour: 'numeric', minute: '2-digit', hour12: preferences.hourCycle === '12' })
+  calendar.changeView(preferences.defaultView)
+  settingsMessage.textContent = 'Display settings saved in this browser.'
+})
+$('#create-calendar-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  const name = event.target.elements.name.value.trim()
+  if (!name) { event.target.elements.name.setCustomValidity('Enter a calendar name.'); event.target.elements.name.reportValidity(); return }
+  const button = event.target.querySelector('button')
+  button.disabled = true
+  try {
+    const href = `/caldav/principal/${encodeURIComponent(auth.username)}/${newId()}/`
+    await request(href, { method: 'MKCALENDAR', headers: { 'Content-Type': 'application/xml' }, body: `<?xml version="1.0"?><c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop><d:displayname>${escapeXml(name)}</d:displayname></d:prop></d:set></c:mkcalendar>` })
+    event.target.reset()
+    await loadCalendars()
+    settingsMessage.textContent = 'Calendar created.'
+  } catch (error) {
+    settingsMessage.textContent = `Creation failed. ${error.message}`
+  } finally {
+    button.disabled = false
+  }
+})
+$('#create-calendar-form').elements.name.addEventListener('input', event => event.target.setCustomValidity(''))
 
 function localInput(date) {
   const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
@@ -147,11 +286,11 @@ form.addEventListener('submit', async event => {
     if (!item) {
       doc.addPropertyWithValue('version', '2.0'); doc.addPropertyWithValue('prodid', '-//Standalone Calendar//EN')
       item = new ICAL.Component('vevent'); doc.addSubcomponent(item)
-      item.addPropertyWithValue('uid', crypto.randomUUID()); item.addPropertyWithValue('dtstamp', ICAL.Time.fromJSDate(new Date(), true))
+      item.addPropertyWithValue('uid', newId()); item.addPropertyWithValue('dtstamp', ICAL.Time.fromJSDate(new Date(), true))
     }
     for (const name of ['summary', 'location', 'description']) item.updatePropertyWithValue(name, form.elements[name].value)
     item.updatePropertyWithValue('dtstart', ICAL.Time.fromJSDate(start, true)); item.updatePropertyWithValue('dtend', ICAL.Time.fromJSDate(end, true))
-    const href = selectedEvent?.extendedProps.href || `${form.elements.calendar.value.replace(/\/?$/, '/')}${crypto.randomUUID()}.ics`
+    const href = selectedEvent?.extendedProps.href || `${form.elements.calendar.value.replace(/\/?$/, '/')}${newId()}.ics`
     const condition = selectedEvent ? { 'If-Match': selectedEvent.extendedProps.etag } : { 'If-None-Match': '*' }
     await request(href, { method: 'PUT', headers: { 'Content-Type': 'text/calendar; charset=utf-8', ...condition }, body: doc.toString() })
     editor.close(); calendar.refetchEvents(); status.textContent = ''
