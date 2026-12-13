@@ -1,0 +1,14 @@
+[data_store.sqlite]
+db_url = "/home/christian/Opt/standalone-calendar/data/calendar.sqlite3"
+run_repairs = true
+skip_broken = false
+
+[http]
+bind = "0.0.0.0:4000"
+
+[frontend]
+enabled = true
+allow_password_login = true
+
+[dav_push]
+enabled = false

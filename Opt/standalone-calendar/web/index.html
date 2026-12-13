@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calendar</title></head>
+<body>
+  <header class="topbar"><span class="brand">◷</span><strong>Calendar</strong><button id="disconnect">Sign out</button></header>
+  <main>
+    <aside><button id="new-event" class="primary">＋ New event</button><div class="sidebar-title">Your calendars</div><div id="calendars"></div><p id="status" role="status"></p><a href="/frontend/">Calendar settings</a></aside>
+    <section class="content"><div id="calendar"></div></section>
+  </main>
+  <dialog id="login"><form method="dialog" id="login-form"><h2>Connect to your calendar</h2><label>Username<input name="username" value="christian" required autocomplete="username"></label><label>Calendar app token<input name="token" type="password" required autocomplete="current-password"></label><p>Use a RustiCal app token from Calendar settings.</p><button class="primary">Connect</button></form></dialog>
+  <dialog id="editor"><form id="event-form"><h2 id="editor-title">New event</h2><label>Title<input name="summary" required></label><label>Calendar<select name="calendar" required></select></label><label>Start<input name="start" type="datetime-local" required></label><label>End<input name="end" type="datetime-local" required></label><label>Location<input name="location"></label><label>Description<textarea name="description"></textarea></label><p id="editor-error" role="alert"></p><div class="actions"><button type="button" id="delete-event">Delete</button><button type="button" id="cancel-event">Cancel</button><button class="primary">Save</button></div></form></dialog>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
