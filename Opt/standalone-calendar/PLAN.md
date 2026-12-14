@@ -11,4 +11,4 @@
 - [x] Configure the service to start when the user logs in and add the Brave launcher at `~/Bin/Calendar.sh`.
 - [ ] Add the new CalDAV account in One Calendar on the phone using the phone token and enable HTTP in One Calendar if needed. The service and credentials use unencrypted HTTP on the local network.
 - [ ] Verify bidirectional synchronization on the phone and desktop and remove the test event.
-- [ ] Confirm OneCalendar completes synchronization after repeated deletion requests were stopped. Seven affected events were restored from the server trash. Event deletion is disabled in the local CalDAV configuration to preserve events while the phone is checked. A database backup from before recovery is in the private data directory.
+- [ ] Confirm OneCalendar completes synchronization after repeated deletion requests were stopped. Seven affected events were restored from the server trash. Four test events were subsequently deleted at the user's request. Event deletion is enabled for normal two-way sync. A database backup from before recovery is in the private data directory.

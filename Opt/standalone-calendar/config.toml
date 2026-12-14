@@ -14,4 +14,4 @@ allow_password_login = true
 enabled = false
 
 [caldav]
-allow_event_deletion = false
+allow_event_deletion = true
