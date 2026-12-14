@@ -16,14 +16,14 @@ update_section() {
 update_confirm() {
     local answer
     while true; do
-        printf '%s [y/N] ' "$1"
+        printf '%s [Y/n] ' "$1"
         if ! IFS= read -r answer; then
             printf '\nInput ended; stopping updates.\n' >&2
             exit 1
         fi
         case $answer in
-            [yY]|[yY][eE][sS]) return 0 ;;
-            ''|[nN]|[nN][oO]) return 1 ;;
+            ''|[yY]|[yY][eE][sS]) return 0 ;;
+            [nN]|[nN][oO]) return 1 ;;
             *) printf 'Please answer yes or no.\n' ;;
         esac
     done
