@@ -12,3 +12,6 @@ allow_password_login = true
 
 [dav_push]
 enabled = false
+
+[caldav]
+allow_event_deletion = false
