@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -u
+source "$HOME/Bin/update-ui.sh"
+
+if (($#)); then
+    printf 'Usage: %s\n' "${0##*/}" >&2
+    exit 2
+fi
+
+failed=()
+apt_updated=false
+flatpak_system_updated=false
+flatpak_user_updated=false
+
+update_flatpak_refs() {
+    local scope=$1 installed_refs
+    local -a refs
+    shift
+    installed_refs=$(flatpak list "$scope" --columns=ref) || return
+    [[ -n $installed_refs ]] || return 0
+    mapfile -t refs <<< "$installed_refs"
+    "$@" flatpak update "$scope" --appstream --noninteractive --assumeyes </dev/null &&
+        "$@" flatpak update "$scope" --noninteractive --assumeyes -- "${refs[@]}" </dev/null
+}
+
+update_section 'APT packages'
+if update_confirm 'Update APT packages?'; then
+    if sudo -v && sudo -n env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l \
+        nala upgrade --update --assume-yes --no-full --no-autoremove --simple \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold </dev/null; then
+        apt_updated=true
+    else
+        failed+=(APT)
+    fi
+fi
+
+update_section 'Snap packages'
+if update_confirm 'Update Snap packages?'; then
+    sudo -v && sudo -n snap refresh </dev/null || failed+=(Snap)
+fi
+
+update_section 'System Flatpaks'
+if update_confirm 'Update system Flatpaks?'; then
+    if sudo -v && update_flatpak_refs --system sudo -n; then
+        flatpak_system_updated=true
+    else
+        failed+=('system Flatpak')
+    fi
+fi
+
+update_section 'User Flatpaks'
+if update_confirm 'Update user Flatpaks?'; then
+    if update_flatpak_refs --user; then
+        flatpak_user_updated=true
+    else
+        failed+=('user Flatpak')
+    fi
+fi
+
+update_section 'Unmanaged software'
+if update_confirm 'Review unmanaged software updates individually?'; then
+    "$HOME/Bin/UpdateUnmanaged.sh" --prompt || failed+=('unmanaged software')
+fi
+
+if $apt_updated; then
+    update_section 'APT cleanup'
+    if update_confirm 'Review unused APT packages for removal?'; then
+        sudo apt-get -o APT::Get::Assume-Yes=false -o quiet=0 autoremove ||
+            printf 'APT cleanup declined or incomplete.\n' >&2
+    fi
+fi
+if $flatpak_system_updated; then
+    update_section 'System Flatpak cleanup'
+    if update_confirm 'Review unused system Flatpaks for removal?'; then
+        sudo flatpak uninstall --system --unused || printf 'System Flatpak cleanup declined or incomplete.\n' >&2
+    fi
+fi
+if $flatpak_user_updated; then
+    update_section 'User Flatpak cleanup'
+    if update_confirm 'Review unused user Flatpaks for removal?'; then
+        flatpak uninstall --user --unused || printf 'User Flatpak cleanup declined or incomplete.\n' >&2
+    fi
+fi
+
+update_section 'Finished'
+if ((${#failed[@]})); then
+    printf 'Updates requiring attention: %s\n' "${failed[*]}" >&2
+    exit 1
+fi
+printf 'Selected updates completed.\n'

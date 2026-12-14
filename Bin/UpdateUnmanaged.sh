@@ -9,6 +9,7 @@ step_lengths=()
 step_arguments=()
 privileged=(sudo)
 deb_options=()
+prompt_steps=false
 
 inventory() {
     cat <<'LIST'
@@ -28,13 +29,17 @@ LIST
 
 case ${1:-} in
     --list) inventory; exit ;;
-    --help|-h) printf 'Usage: %s [--list|--noninteractive]\n' "${0##*/}"; exit ;;
-    --noninteractive)
+    --help|-h) printf 'Usage: %s [--list|--noninteractive|--prompt]\n' "${0##*/}"; exit ;;
+    --noninteractive|--prompt)
+        if [[ $1 == --prompt ]]; then
+            prompt_steps=true
+            source "$HOME/Bin/update-ui.sh"
+        fi
         privileged+=(--non-interactive)
         deb_options=(--assume-yes -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
         export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l PIP_NO_INPUT=1
         export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes"
-        exec </dev/null
+        if ! $prompt_steps; then exec </dev/null; fi
         ;;
     '') ;;
     *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
@@ -326,14 +331,24 @@ total=${#step_lengths[@]}
 printf 'Checking %d unmanaged update steps.\n' "$total"
 step=0
 offset=0
+skipped=0
 for length in "${step_lengths[@]}"; do
     step=$((step + 1))
-    run_step "$step" "$total" "${step_arguments[@]:offset:length}"
+    if $prompt_steps; then
+        update_section "${step_arguments[offset]}"
+        if update_confirm "Update ${step_arguments[offset]}?"; then
+            run_step "$step" "$total" "${step_arguments[@]:offset:length}" </dev/null
+        else
+            skipped=$((skipped + 1))
+        fi
+    else
+        run_step "$step" "$total" "${step_arguments[@]:offset:length}"
+    fi
     offset=$((offset + length))
 done
 
-printf '\nFinished %d/%d steps. %d need attention.\n' "$((total - ${#failures[@]}))" \
-    "$total" "${#failures[@]}"
+printf '\nFinished %d/%d steps. %d skipped; %d need attention.\n' "$((total - skipped - ${#failures[@]}))" \
+    "$total" "$skipped" "${#failures[@]}"
 printf '\nZed and Claude Code update themselves. For other manual updates, see %s --list.\n' "${0##*/}"
 if ((${#failures[@]})); then
     printf 'Updates requiring attention: %s\n' "${failures[*]}" >&2
