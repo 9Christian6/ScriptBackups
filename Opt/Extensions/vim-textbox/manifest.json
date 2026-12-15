@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Vim Textbox",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Use Vim motions in web text fields. Escape in Normal mode leaves the field.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -22,7 +22,7 @@
       "all_frames": true,
       "match_origin_as_fallback": true,
       "run_at": "document_start",
-      "js": ["content.js"]
+      "js": ["operations.js", "content.js"]
     }
   ]
 }
