@@ -21,4 +21,16 @@ Click or tab into a textbox and type as usual in Insert mode. Press **Escape** t
 
 Counts work with motions such as `3w`, `2j`, and `2fa`, and with `x` in Normal mode. Tab and standard browser shortcuts remain available.
 
-The extension runs on HTTP and HTTPS pages. It supports text, search, telephone and URL inputs, textareas, and ordinary `contenteditable` editors. Vertical motions follow line breaks in the text. Browser-managed fields such as password and email inputs keep their usual behavior.
+Vim Textbox follows the focused editor on websites, including within iframes and web components. It supports text, search, telephone, URL and password inputs, textareas, `contenteditable` editors, editable documents, and editors that expose their text and selection through `EditContext`. Vertical motions follow line breaks in the text.
+
+Email and number inputs have limited support because Brave keeps their caret position private. Escape enters Normal mode and then blurs on the next press. The arrow keys still move the native caret, and `i` returns to typing. Editors with private text and selection models may need their own Vim support.
+
+For local HTML pages, enable **Allow access to file URLs** in the extension’s Details page. Brave’s address bar and internal pages are outside the extension’s reach.
+
+## Using Vimium C alongside Vim Textbox
+
+Vimium C also handles Escape in focused text fields and can intercept the following motion keys. Add this line to **Custom key mappings** in Vimium C and save. It remaps Escape inside Vimium C’s Insert mode only, so Vim Textbox can handle the actual Escape key. [Vimium C’s per-mode mapping guide](https://github.com/gdh1995/vimium-c/wiki/Use-in-another-keyboard-layout#per-mode-mapkey)
+
+```text
+mapKey <esc:i> <f13>
+```

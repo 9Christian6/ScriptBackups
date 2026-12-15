@@ -1,25 +1,58 @@
 (() => {
   "use strict";
 
-  const inputTypes = new Set(["text", "search", "tel", "url"]);
+  const limitedInputTypes = new Set(["email", "number"]);
   const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
   const motions = new Set(["h", "j", "k", "l", "w", "b", "e", "W", "B", "E",
     "0", "^", "$", "gg", "G", "f", "F", "t", "T"]);
+  const insertionKeys = new Set(["i", "a", "I", "A"]);
+  const editingKeys = new Set(["Backspace", "Delete", "Enter"]);
+  const motionKeys = new Map([
+    ["ArrowLeft", "h"], ["ArrowDown", "j"], ["ArrowUp", "k"], ["ArrowRight", "l"],
+    ["Home", "0"], ["End", "$"],
+  ]);
+  const consumedKeys = new Set();
   let state;
 
-  function editorFor(event) {
-    let node = event.composedPath()[0];
-    if (node instanceof HTMLTextAreaElement ||
-        (node instanceof HTMLInputElement && inputTypes.has(node.type))) {
-      return node.matches(":disabled, [readonly]") ? null : node;
+  function focusedEditor() {
+    let active = document.activeElement;
+    while (active instanceof HTMLElement) {
+      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+        if (active.matches(":disabled, [readonly]")) return null;
+        if (active.selectionStart !== null) return { editor: active, active, kind: "field" };
+        if (limitedInputTypes.has(active.type)) return { editor: active, active, kind: "limited" };
+        return null;
+      }
+      const root = active.shadowRoot ?? chrome.dom?.openOrClosedShadowRoot(active);
+      if (!root?.activeElement) break;
+      active = root.activeElement;
     }
-    if (!(node instanceof HTMLElement) || !node.isContentEditable) return null;
-    while (node.parentElement?.isContentEditable) node = node.parentElement;
-    return node;
+    if (!(active instanceof HTMLElement)) return null;
+    if (active.editContext) return { editor: active, active, kind: "context" };
+    if (!active.isContentEditable) return null;
+    if (document.designMode === "on" && active.getRootNode() === document) {
+      return document.body.contains(document.getSelection()?.focusNode)
+        ? { editor: document.body, active, kind: "document" } : null;
+    }
+    let editor = active;
+    while (editor.parentElement?.isContentEditable) editor = editor.parentElement;
+    return { editor, active, kind: "rich" };
   }
 
-  function activeElement(editor) {
-    return editor.getRootNode().activeElement;
+  function pathIncludes(path, node) {
+    while (node) {
+      if (path.includes(node)) return true;
+      node = node.getRootNode().host;
+    }
+    return false;
+  }
+
+  function resetEditor() {
+    state = undefined;
+  }
+
+  function onEditorBlur(event) {
+    if (event.currentTarget === state?.active) resetEditor();
   }
 
   function fieldSnapshot(editor) {
@@ -30,6 +63,38 @@
       select(anchor, focus = anchor) {
         editor.setSelectionRange(Math.min(anchor, focus), Math.max(anchor, focus),
           anchor > focus ? "backward" : "forward");
+      },
+    };
+  }
+
+  function contextSnapshot(context) {
+    let { selectionStart, selectionEnd } = context;
+    function update(start, end) {
+      context.dispatchEvent(new TextUpdateEvent("textupdate", {
+        updateRangeStart: start,
+        updateRangeEnd: end,
+        text: "",
+        selectionStart,
+        selectionEnd,
+      }));
+    }
+    return {
+      text: context.text,
+      caret: selectionEnd,
+      select(anchor, focus = anchor) {
+        selectionStart = anchor;
+        selectionEnd = focus;
+        context.updateSelection(anchor, focus);
+        update(focus, focus);
+      },
+      delete() {
+        const start = Math.min(selectionStart, selectionEnd);
+        const end = Math.max(selectionStart, selectionEnd);
+        if (start === end) return;
+        context.updateText(start, end, "");
+        context.updateSelection(start, start);
+        selectionStart = selectionEnd = start;
+        update(start, end);
       },
     };
   }
@@ -65,6 +130,10 @@
         if (!(node instanceof HTMLElement) || node.matches("script, style, template")) continue;
         const display = getComputedStyle(node).display;
         if (display === "none") continue;
+        if (!node.isContentEditable || node.matches("img, input, textarea, iframe")) {
+          append("\uFFFC", [parent, index], [parent, index + 1]);
+          continue;
+        }
         if (node.tagName === "BR") {
           // Chromium adds a trailing BR to keep an empty last line editable.
           if (node.nextSibling) append("\n", [parent, index], [parent, index + 1]);
@@ -208,6 +277,7 @@
   }
 
   function consume(event) {
+    consumedKeys.add(event.code || event.key);
     event.preventDefault();
     event.stopImmediatePropagation();
   }
@@ -223,40 +293,60 @@
   }
 
   function keydown(event) {
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-    const editor = editorFor(event);
-    if (!editor || activeElement(editor) !== editor) return;
-    if (state?.editor !== editor) state = { editor, mode: "insert", count: 0 };
+    if (!event.isTrusted) return;
+    if (!event.repeat) consumedKeys.delete(event.code || event.key);
+    if (event.isComposing || event.keyCode === 229) return;
+    const focused = focusedEditor();
+    if (!focused || !pathIncludes(event.composedPath(), focused.active)) return;
+    const { editor, active, kind } = focused;
+    if (state?.active !== active || state.editor !== editor) {
+      state = { editor, active, mode: "insert", count: 0 };
+      active.addEventListener("blur", onEditorBlur, { once: true });
+    }
     let { key } = event;
     if (event.altKey || event.metaKey || event.getModifierState("AltGraph")) return;
     if (event.ctrlKey) {
       if (state.mode === "normal" && key === "r" && !event.shiftKey) {
         consume(event);
-        document.execCommand("redo");
+        history("Redo");
       }
       return;
     }
 
     if (key === "Escape" && state.mode === "normal") {
       consume(event);
-      if (!event.repeat) editor.blur();
+      if (!event.repeat) {
+        active.blur();
+        if (kind === "document") document.getSelection()?.removeAllRanges();
+        resetEditor();
+      }
       return;
     }
     if (state.mode === "insert" && key !== "Escape") return;
-    if (key !== "Escape" && !graphemeKey(key) && !["ArrowLeft", "ArrowDown", "ArrowUp",
-      "ArrowRight", "Home", "End", "Backspace", "Delete", "Enter"].includes(key)) return;
+    const textKey = graphemeKey(key);
+    if (key !== "Escape" && !textKey && !motionKeys.has(key) && !editingKeys.has(key)) return;
+    if (kind === "limited") {
+      if (key === "Escape") {
+        consume(event);
+        if (!event.repeat) state.mode = "normal";
+      } else if (textKey || editingKeys.has(key)) {
+        consume(event);
+        if (insertionKeys.has(key)) state.mode = "insert";
+      }
+      return;
+    }
     consume(event);
     if (key === "Escape" && event.repeat) return;
 
-    const snapshot = editor instanceof HTMLInputElement || editor instanceof HTMLTextAreaElement
-      ? fieldSnapshot(editor) : richSnapshot(editor);
+    const snapshot = kind === "field" ? fieldSnapshot(editor)
+      : kind === "context" ? contextSnapshot(editor.editContext) : richSnapshot(editor);
     const model = textModel(snapshot.text);
     const at = state.mode === "visual" ? state.cursor : model.normal(snapshot.caret);
 
     if (key === "Escape") {
       const target = state.mode === "insert" && snapshot.caret > model.lineStart(snapshot.caret)
         ? model.previous(snapshot.caret) : at;
-      state = { editor, mode: "normal", count: 0 };
+      state = { editor, active, mode: "normal", count: 0 };
       snapshot.select(target);
       return;
     }
@@ -276,9 +366,8 @@
 
     const count = state.count;
     state.count = 0;
-    const aliases = { ArrowLeft: "h", ArrowDown: "j", ArrowUp: "k", ArrowRight: "l", Home: "0", End: "$" };
     if (prefix === "g" && key !== "gg") return;
-    const command = find ? prefix : aliases[key] ?? key;
+    const command = find ? prefix : motionKeys.get(key) ?? key;
     if (command !== "j" && command !== "k") state.column = undefined;
     if (motions.has(command)) {
       const target = model.normal(motion(model, at, command, count, key));
@@ -288,7 +377,7 @@
       state.mode = state.mode === "visual" ? "normal" : "visual";
       state.anchor = state.cursor = at;
       normalSelection(snapshot, model, at);
-    } else if (["i", "a", "I", "A"].includes(key) && state.mode === "normal") {
+    } else if (insertionKeys.has(key) && state.mode === "normal") {
       const positions = { i: at, a: Math.min(model.next(at), model.lineEnd(at)),
         I: motion(model, at, "^"), A: model.lineEnd(at) };
       state.mode = "insert";
@@ -303,9 +392,20 @@
         if (end === at) return;
         snapshot.select(at, end);
       }
-      document.execCommand("delete");
+      if (snapshot.delete) snapshot.delete();
+      else document.execCommand("delete");
     } else if (key === "u" && state.mode === "normal") {
-      document.execCommand("undo");
+      history("Undo");
+    }
+
+    function history(command) {
+      if (kind === "context") {
+        active.dispatchEvent(new InputEvent("beforeinput", {
+          bubbles: true, cancelable: true, composed: true, inputType: "history" + command,
+        }));
+      } else {
+        document.execCommand(command.toLowerCase());
+      }
     }
   }
 
@@ -314,10 +414,15 @@
   }
 
   window.addEventListener("keydown", keydown, true);
+  window.addEventListener("keyup", event => {
+    if (event.isTrusted && consumedKeys.delete(event.code || event.key)) {
+      event.stopImmediatePropagation();
+    }
+  }, true);
   window.addEventListener("blur", event => {
-    if (state?.editor && event.composedPath().includes(state.editor)) state = undefined;
+    if (event.target === window) consumedKeys.clear();
   }, true);
   window.addEventListener("pointerdown", event => {
-    if (state?.editor && event.composedPath().includes(state.editor)) state = undefined;
+    if (state?.editor && pathIncludes(event.composedPath(), state.editor)) resetEditor();
   }, true);
 })();
