@@ -1,8 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Vim Textbox",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Use Vim motions in web text fields. Escape in Normal mode leaves the field.",
+  "permissions": ["clipboardRead", "clipboardWrite", "offscreen"],
+  "background": {
+    "service_worker": "clipboard-worker.js"
+  },
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

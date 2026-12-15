@@ -29,13 +29,15 @@ Click or tab into a textbox and type as usual in Insert mode. Press **Escape** t
 
 Combine operators and motions with commands such as `dw`, `c$`, `yG`, and `2d3w`. Text objects include words (`iw`, `aw`), quotes (`i"`, `a'`), brackets (`i(`, `a{`), sentences (`is`, `as`), paragraphs (`ip`, `ap`), and tag pairs (`it`, `at`).
 
+The system clipboard is the default register, like Vim’s `clipboard=unnamedplus`. Yank, delete, and change copy their text there, and `p` and `P` read the current clipboard. Use `"+` to name the clipboard explicitly, `"a` for a private register, or `"_` to discard deleted text. A trailing newline on the clipboard denotes linewise text. Allow Brave’s clipboard permissions when prompted after updating.
+
 Vim Textbox follows the focused editor on websites, including within iframes and web components. It supports text, search, telephone, URL and password inputs, textareas, `contenteditable` editors, editable documents, and editors that expose their text and selection through `EditContext`. Vertical motions follow line breaks in the text.
 
 Email and number inputs have limited support because Brave keeps their caret position private. Escape enters Normal mode and then blurs on the next press. The arrow keys still move the native caret, and `i` returns to typing. Editors with private text and selection models may need their own Vim support.
 
 For local HTML pages, enable **Allow access to file URLs** in the extension’s Details page. Brave’s address bar and internal pages are outside the extension’s reach.
 
-The extension edits the focused field and uses its browser undo history. Its Ex commands are limited to the commands shown above plus undo and redo. Full Vim compatibility would require Vim itself, including for blockwise Visual mode, Vimscript, plugins, and file or window commands. Registers and macros are kept in memory per page frame. Password fields support motions and edits, while their contents are excluded from registers, macro recording, and search.
+The extension edits the focused field and uses its browser undo history. Its Ex commands are limited to the commands shown above plus undo and redo. Full Vim compatibility would require Vim itself, including for blockwise Visual mode, Vimscript, plugins, and file or window commands. Internal registers and macros are kept in memory per page frame. Password fields support motions and edits, while their contents are excluded from the clipboard, internal registers, macro recording, and search.
 
 ## Using Vimium C alongside Vim Textbox
 

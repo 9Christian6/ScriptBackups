@@ -398,9 +398,56 @@
     else snapshot.select(boundary, start);
   }
 
+  function isClipboardRegister(name) {
+    return !name || name === '"' || name === "+";
+  }
+
+  async function requestClipboard(action, text) {
+    try {
+      const result = await chrome.runtime.sendMessage({ target: "clipboard-worker", action, text });
+      if (result?.ok) return result;
+    } catch {
+      // This can also happen in a tab whose content script predates a reload.
+    }
+    console.warn("Vim Textbox could not access the system clipboard.");
+  }
+
+  function readRegister(name, apply) {
+    if (!isClipboardRegister(name)) {
+      const value = registers.get(name.toLowerCase());
+      if (value) apply(value, snapshotFor(state.editor, state.kind));
+      return;
+    }
+
+    const session = state;
+    const mode = session.mode;
+    const read = async () => {
+      if (state !== session || session.mode !== mode) return;
+      const before = snapshotFor(session.editor, session.kind);
+      const anchor = session.anchor;
+      const cursor = session.cursor;
+      const result = await requestClipboard("read");
+      if (!result?.text || state !== session || session.mode !== mode ||
+          session.anchor !== anchor || session.cursor !== cursor) return;
+      const after = snapshotFor(session.editor, session.kind);
+      if (after.text !== before.text || after.caret !== before.caret) return;
+      const text = result.text.replace(/\r\n?/g, "\n");
+      const linewise = text.endsWith("\n");
+      apply({ text: linewise ? text.slice(0, -1) : text, linewise }, after);
+    };
+    const pending = session.clipboardRead ? session.clipboardRead.then(read) : read();
+    session.clipboardRead = pending.catch(() => {});
+    const task = session.clipboardRead;
+    void task.then(() => {
+      if (session.clipboardRead === task) session.clipboardRead = undefined;
+    });
+  }
+
   function storeRegister(snapshot, name, value, operator) {
     if (snapshot.private || name === "_" || !value.text && !value.linewise) return;
-    registers.set('"', value);
+    if (isClipboardRegister(name)) {
+      void requestClipboard("write", value.text + (value.linewise ? "\n" : ""));
+    }
     if (name && /^[a-zA-Z]$/.test(name)) {
       const lower = name.toLowerCase();
       const previous = registers.get(lower);
@@ -553,10 +600,8 @@
     return range;
   }
 
-  function put(snapshot, model, at, command) {
+  function put(snapshot, model, at, command, value) {
     const { name, count = 1 } = command;
-    const value = registers.get(command.register?.toLowerCase() || '"');
-    if (!value) return;
     let start = at;
     let end = at;
     let insertion;
@@ -611,7 +656,11 @@
         moveTo(target + textModel(insertion).previous(insertion.length));
       } else beginInsert(command, target);
     } else if (name === "p" || name === "P") {
-      put(snapshot, model, at, command);
+      readRegister(command.register, (value, current) => {
+        const updated = textModel(current.text);
+        const position = state.mode === "visual" ? state.cursor : updated.normal(current.caret);
+        put(current, updated, position, command, value);
+      });
     } else if (name === "r" || name === "~") {
       const range = state.mode === "visual" ? visualRange(model)
         : rangeFor(model, at, { motion: "x", count });
@@ -681,7 +730,7 @@
     moveTo(target);
   }
 
-  function playMacro(name, count) {
+  async function playMacro(name, count) {
     const keys = macros.get(name);
     if (!keys?.length || (state.macroDepth || 0) >= 20) return;
     const session = state;
@@ -695,8 +744,10 @@
           const snapshot = snapshotFor(state.editor, state.kind);
           const model = textModel(snapshot.text);
           if (typeof token === "string" && state.mode !== "insert") {
-            handleNormalKey(token, snapshot, model,
+            const nested = handleNormalKey(token, snapshot, model,
               state.mode === "visual" ? state.cursor : model.normal(snapshot.caret));
+            if (nested) await nested;
+            if (session.clipboardRead) await session.clipboardRead;
           } else if (typeof token === "object" && state.mode === "insert") {
             replace(snapshot, snapshot.caret, snapshot.caret, token.inserted);
             exitInsert(snapshotFor(state.editor, state.kind));
@@ -836,13 +887,13 @@
       if (prefix === "q" && /^[a-zA-Z]$/.test(key) && !state.macroDepth) {
         state.recording = { name: key, keys: [] };
       } else if (prefix === "@") {
-        playMacro(key === "@" ? latestMacro : key.toLowerCase(), count);
+        return playMacro(key === "@" ? latestMacro : key.toLowerCase(), count);
       }
       return;
     }
     if (prefix === '"') {
       state.prefix = undefined;
-      if (/^[a-zA-Z0-9"_\-]$/.test(key)) state.register = key;
+      if (/^[a-zA-Z0-9"_+\-]$/.test(key)) state.register = key;
       return;
     }
     if (prefix === "m" || prefix === "`" || prefix === "'") {
@@ -999,11 +1050,9 @@
       state.insertRegister = false;
       if (graphemeKey(key)) {
         consume(event);
-        const value = registers.get(key.toLowerCase())?.text;
-        if (value) {
-          const snapshot = snapshotFor(editor, kind);
-          replace(snapshot, snapshot.caret, snapshot.caret, value);
-        }
+        readRegister(key, (value, snapshot) => {
+          replace(snapshot, snapshot.caret, snapshot.caret, value.text + (value.linewise ? "\n" : ""));
+        });
         return;
       }
     }
@@ -1020,7 +1069,15 @@
       resetEditor();
       return;
     }
-    if (state.mode === "insert" && key !== "Escape") return;
+    if (state.mode === "insert" && key !== "Escape") {
+      if (key === "Backspace" && kind === "field" &&
+          (editor.selectionStart > 0 || editor.selectionEnd > 0)) {
+        // Use the browser's undoable deletion without letting page shortcuts swallow the key.
+        consume(event);
+        document.execCommand("delete");
+      }
+      return;
+    }
     if (key !== "Escape" && !graphemeKey(key) && !motionKeys.has(key) && !editingKeys.has(key)) return;
     if (kind === "limited") {
       if (key === "Escape") {
