@@ -61,6 +61,14 @@
     state = undefined;
   }
 
+  function extensionActive() {
+    if (chrome.runtime?.id) return true;
+    // Reloading an extension leaves its previous event listeners in open tabs.
+    consumedKeys.clear();
+    resetEditor();
+    return false;
+  }
+
   function restoreCaret() {
     if (!caretStyle) return;
     const { editor, values } = caretStyle;
@@ -1013,7 +1021,7 @@
   }
 
   function keydown(event) {
-    if (!event.isTrusted) return;
+    if (!event.isTrusted || !extensionActive()) return;
     if (!event.repeat) consumedKeys.delete(event.code || event.key);
     if (event.isComposing || event.keyCode === 229) return;
     const focused = focusedEditor();
@@ -1130,7 +1138,7 @@
 
   window.addEventListener("keydown", keydown, true);
   window.addEventListener("keyup", event => {
-    if (event.isTrusted && consumedKeys.delete(event.code || event.key)) {
+    if (event.isTrusted && extensionActive() && consumedKeys.delete(event.code || event.key)) {
       event.stopImmediatePropagation();
     }
   }, true);
