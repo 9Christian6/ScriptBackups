@@ -1,0 +1,4 @@
+<resources>
+    <string id="AppName">Day Agenda</string>
+    <bitmap id="LauncherIcon" filename="agenda.png"/>
+</resources>
