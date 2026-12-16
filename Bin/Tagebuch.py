@@ -29,45 +29,19 @@ def journal_headers(content: str) -> list[tuple[date, int, int]]:
     ]
 
 
-def get_two_missing_dates(entries: set[date]) -> tuple[date | None, date | None]:
-    """Find the two most recent missing journal dates.
-    
-    Returns:
-        (last_missing, next_missing) where:
-        - last_missing: The last day at 21:00 where an entry is missing
-        - next_missing: The next day before that where an entry is missing
-    """
-    today = date.today()
-    
-    # Find all missing dates (up to yesterday, since we don't journal for today yet)
-    missing = []
-    for i in range(1, 366):  # Check up to a year back
-        candidate = today - timedelta(days=i)
-        if candidate <= date.min:
-            break
-        if candidate not in entries:
-            missing.append(candidate)
-    
-    if len(missing) < 2:
-        if len(missing) == 1:
-            return missing[0], None
-        return None, None
-    
-    # missing[0] is the most recent missing date, missing[1] is the next one before it
-    return missing[1], missing[0]
+def choose_date(entries: set[date], today: date) -> date | None:
+    recent_days = (
+        today - timedelta(days=offset)
+        for offset in range(1, reminders.JOURNAL_LOOKBACK_DAYS + 1)
+    )
+    missing = [day for day in recent_days if day not in entries]
+    if not missing:
+        return None
 
-
-def choose_date(entries: set[date], newest: date) -> date | None:
-    last_missing, next_missing = get_two_missing_dates(entries)
-    
-    if last_missing is None:
-        return None  # No missing dates found
-    
-    options = {
-        f"Last day at 21:00 where entry is missing ({last_missing:%d.%m.%Y})": last_missing,
-    }
-    if next_missing is not None:
-        options[f"Next day before that ({next_missing:%d.%m.%Y})"] = next_missing
+    newest, oldest = missing[0], missing[-1]
+    options = {f"Most recent missing entry ({newest:%d.%m.%Y})": newest}
+    if oldest != newest:
+        options[f"Oldest missing entry ({oldest:%d.%m.%Y})"] = oldest
     result = subprocess.run(
         [
             "rofi",
@@ -153,13 +127,12 @@ def main() -> int:
             reminders.sync_journal_dates(entries)
             print(f"Synchronized {len(entries)} journal dates")
             return 0
-        newest = date.today()
         if args.offset_days is not None:
             selected = max(
                 entries, default=date.today() - timedelta(days=1)
             ) + timedelta(days=args.offset_days)
         else:
-            selected = choose_date(entries, newest)
+            selected = choose_date(entries, date.today())
         if selected is None:
             return CANCELLED
         if selected > date.today():

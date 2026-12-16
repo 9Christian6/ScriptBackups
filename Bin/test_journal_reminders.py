@@ -221,20 +221,41 @@ class JournalTests(unittest.TestCase):
             sync.assert_not_called()
             ack.assert_not_called()
 
-    def test_menu_contains_both_dates(self):
-        today = date.today()
+    def test_menu_lists_most_recent_then_oldest_missing_date(self):
+        today = date(2026, 12, 16)
+        entries = {
+            today - timedelta(days=offset)
+            for offset in range(1, 15)
+            if offset not in (2, 4, 14)
+        }
+        newest = today - timedelta(days=2)
+        oldest = today - timedelta(days=14)
+        options = {
+            f"Most recent missing entry ({newest:%d.%m.%Y})": newest,
+            f"Oldest missing entry ({oldest:%d.%m.%Y})": oldest,
+        }
         with patch.object(journal.subprocess, "run") as run:
-            label = f"Continue with next missing date ({today - timedelta(days=2):%d.%m.%Y})"
+            run.return_value.returncode = 0
+            for label, day in options.items():
+                with self.subTest(label=label):
+                    run.return_value.stdout = label
+                    self.assertEqual(journal.choose_date(entries, today), day)
+                    self.assertEqual(
+                        run.call_args.kwargs["input"].splitlines(), list(options)
+                    )
+
+    def test_menu_offers_a_single_gap_once_and_skips_a_complete_window(self):
+        today = date(2026, 12, 16)
+        entries = {today - timedelta(days=offset) for offset in range(1, 15)}
+        oldest = today - timedelta(days=14)
+        label = f"Most recent missing entry ({oldest:%d.%m.%Y})"
+        with patch.object(journal.subprocess, "run") as run:
+            self.assertIsNone(journal.choose_date(entries, today))
+            run.assert_not_called()
             run.return_value.returncode = 0
             run.return_value.stdout = label
-            selected = journal.choose_date(
-                {today - timedelta(days=3), today - timedelta(days=1)}, today
-            )
-            self.assertEqual(selected, today - timedelta(days=2))
-            self.assertIn(
-                f"Continue with newest date ({today:%d.%m.%Y})",
-                run.call_args.kwargs["input"],
-            )
+            self.assertEqual(journal.choose_date(entries - {oldest}, today), oldest)
+            self.assertEqual(run.call_args.kwargs["input"], label)
 
 
 if __name__ == "__main__":
