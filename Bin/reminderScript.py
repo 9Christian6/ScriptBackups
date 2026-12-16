@@ -18,6 +18,7 @@ WEEKDAY_MAP = {
     name: i for i, name in enumerate(("mon", "tue", "wed", "thu", "fri", "sat", "sun"))
 }
 JOURNAL_EVENT_ID = 1
+JOURNAL_LOOKBACK_DAYS = 14
 
 
 def get_db_connection() -> sqlite3.Connection:
@@ -302,10 +303,18 @@ def get_day_diff(last_ack_date: datetime | None, event_id: int | str) -> str:
 
 
 def get_display_string(row: sqlite3.Row, polybar_format: bool) -> str | None:
-    last_ack = get_last_ack(row["id"])
-    if row["id"] == JOURNAL_EVENT_ID and last_ack is not None:
-        if datetime.now().hour < 18 and (date.today() - last_ack.date()).days <= 1:
+    if row["id"] == JOURNAL_EVENT_ID:
+        today = date.today()
+        start = today - timedelta(days=JOURNAL_LOOKBACK_DAYS)
+        with database() as connection:
+            (entry_count,) = connection.execute(
+                "SELECT COUNT(*) FROM journal_entries WHERE entry_date >= ? AND entry_date < ?",
+                (start.isoformat(), today.isoformat()),
+            ).fetchone()
+        if entry_count == JOURNAL_LOOKBACK_DAYS:
             return None
+
+    last_ack = get_last_ack(row["id"])
     return (
         f"{row['message']}{get_day_diff(last_ack, row['id'])}"
         if polybar_format
@@ -318,8 +327,8 @@ def query_pending(polybar_format: bool = False) -> None:
         rows = connection.execute("""
             SELECT e.id, e.name, e.message FROM events e
             JOIN event_state s ON e.id = s.event_id
-            WHERE s.pending = 1 AND e.enabled = 1 ORDER BY e.id
-        """).fetchall()
+            WHERE e.enabled = 1 AND (s.pending = 1 OR e.id = ?) ORDER BY e.id
+        """, (JOURNAL_EVENT_ID,)).fetchall()
     print(
         ", ".join(
             message

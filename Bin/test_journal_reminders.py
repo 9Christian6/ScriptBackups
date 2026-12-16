@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import Tagebuch as journal
+import TagebuchErinnerung as journal_bar
 import acknowledge
 import reminderScript as reminders
 
@@ -25,6 +26,27 @@ class DatabaseTests(unittest.TestCase):
         self.addCleanup(self.output.__exit__, None, None, None)
         reminders.init_db()
         reminders.add_reminder("Journal", "Journal", list(reminders.WEEKDAY_MAP))
+
+    def test_journal_visibility_uses_last_fourteen_completed_days(self):
+        today = date.today()
+        oldest = today - timedelta(days=14)
+        reminders.sync_journal_dates(
+            {today - timedelta(days=offset) for offset in range(14)}
+        )
+
+        def display():
+            output = StringIO()
+            with redirect_stdout(output):
+                reminders.query_pending()
+                reminders.query_pending(polybar_format=True)
+                journal_bar.main()
+            return output.getvalue().splitlines()
+
+        self.assertEqual(display(), ["1 Journal", "Journal", "Tagebuch"])
+        reminders.sync_journal_dates({oldest})
+        with reminders.database() as connection:
+            connection.execute("UPDATE event_state SET pending = 1")
+        self.assertEqual(display(), ["", "", ""])
 
     def test_newest_ack_keeps_gap_and_reset_restores_entries_and_state(self):
         today = date.today()

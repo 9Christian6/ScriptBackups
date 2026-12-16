@@ -65,8 +65,9 @@ def choose_date(entries: set[date], newest: date) -> date | None:
     
     options = {
         f"Last day at 21:00 where entry is missing ({last_missing:%d.%m.%Y})": last_missing,
-        f"Next day before that ({next_missing:%d.%m.%Y})": next_missing,
     }
+    if next_missing is not None:
+        options[f"Next day before that ({next_missing:%d.%m.%Y})"] = next_missing
     result = subprocess.run(
         [
             "rofi",

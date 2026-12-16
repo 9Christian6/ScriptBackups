@@ -187,6 +187,10 @@ def dismiss_event() -> None:
 
     event_id, selected = event
 
+    if event_id == "1":
+        notify("Tagebuch stays visible until the missing entries are filled")
+        return
+
     subprocess.run([REMINDER_SCRIPT, "ack", event_id], check=False)
     notify(f"Dismissed: {selected}")
 
