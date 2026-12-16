@@ -132,6 +132,13 @@ def next_trigger_day(last_triggered: str, weekday: int) -> datetime:
     return previous + timedelta(days=(weekday - previous.weekday()) % 7 or 7)
 
 
+def latest_due_date(weekday: int, scheduled_time: str | None, now: datetime) -> date:
+    due = now.date() - timedelta(days=(now.weekday() - weekday) % 7)
+    if scheduled_time and due == now.date() and parse_time(scheduled_time) > now.time():
+        due -= timedelta(days=7)
+    return due
+
+
 def check_reminders(verbose: bool = False) -> list[sqlite3.Row]:
     now = datetime.now()
     triggered = []
@@ -146,13 +153,7 @@ def check_reminders(verbose: bool = False) -> list[sqlite3.Row]:
         """).fetchall()
         for row in rows:
             # The most recent occurrence also catches reminders missed while off.
-            due = now.date() - timedelta(days=(now.weekday() - row["weekday"]) % 7)
-            if (
-                row["time"]
-                and due == now.date()
-                and parse_time(row["time"]) > now.time()
-            ):
-                due -= timedelta(days=7)
+            due = latest_due_date(row["weekday"], row["time"], now)
             last = row["last_triggered"]
             if row["id"] in seen:
                 continue
@@ -270,36 +271,35 @@ def sync_journal_dates(entries: set[date]) -> None:
         _update_journal_state(connection)
 
 
-def count_sunwednesdays(last_date: datetime) -> int:
-    days = (date.today() - last_date.date()).days
-    return sum(
-        (last_date.date() + timedelta(days=offset)).weekday() in (2, 6)
-        for offset in range(days + 1)
-    )
-
-
 def get_day_diff(last_ack_date: datetime | None, event_id: int | str) -> str:
-    if int(event_id) == JOURNAL_EVENT_ID:
+    """Format the count of missed occurrences for the Polybar message."""
+    event_id = int(event_id)
+    if event_id == JOURNAL_EVENT_ID:
         with database() as connection:
             entries = journal_dates(connection)
-        if entries:
-            # Count completed days after the newest entry; today's entry is
-            # still due today, and historical gaps do not affect this badge.
-            missing = max(0, (date.today() - max(entries)).days - 1)
-            return f" ({missing})" if missing else ""
+        newest_entry = max(entries) if entries else (
+            last_ack_date.date() if last_ack_date is not None else date.today()
+        )
+        # Count completed days after the newest journal entry.
+        missing = (date.today() - newest_entry).days - 1
+        return f" ({missing})" if missing > 0 else ""
+
     if last_ack_date is None:
         return ""
-    days = (date.today() - last_ack_date.date()).days
-    if days < 2:
-        return ""
-    count = (
-        days - 1
-        if int(event_id) == 1
-        else count_sunwednesdays(last_ack_date)
-        if int(event_id) == 3
-        else days
-    )
-    return f" ({count})"
+
+    with database() as connection:
+        schedule = connection.execute(
+            "SELECT DISTINCT weekday, time FROM event_schedule WHERE event_id = ?",
+            (event_id,),
+        ).fetchall()
+    now = datetime.now()
+    acknowledged = last_ack_date.date()
+    missed = 0
+    for row in schedule:
+        due = latest_due_date(row["weekday"], row["time"], now)
+        # Each schedule row repeats weekly. The acknowledgement covers its date.
+        missed += max(0, ((due - acknowledged).days + 6) // 7)
+    return f" ({missed})" if missed else ""
 
 
 def get_display_string(row: sqlite3.Row, polybar_format: bool) -> str | None:
