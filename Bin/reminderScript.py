@@ -292,11 +292,12 @@ def get_day_diff(last_ack_date: datetime | None, event_id: int | str) -> str:
             "SELECT DISTINCT weekday, time FROM event_schedule WHERE event_id = ?",
             (event_id,),
         ).fetchall()
-    now = datetime.now()
+    yesterday = datetime.now().date() - timedelta(days=1)
+    completed_through = datetime.combine(yesterday, time.max)
     acknowledged = last_ack_date.date()
     missed = 0
     for row in schedule:
-        due = latest_due_date(row["weekday"], row["time"], now)
+        due = latest_due_date(row["weekday"], row["time"], completed_through)
         # Each schedule row repeats weekly. The acknowledgement covers its date.
         missed += max(0, ((due - acknowledged).days + 6) // 7)
     return f" ({missed})" if missed else ""

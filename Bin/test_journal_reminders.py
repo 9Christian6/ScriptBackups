@@ -132,22 +132,30 @@ class DatabaseTests(unittest.TestCase):
             clock.now.return_value = fixed + timedelta(days=7)
             self.assertEqual({row["id"] for row in reminders.check_reminders()}, {1, 2})
 
-    def test_polybar_counts_due_occurrences_since_acknowledgement(self):
+    def test_polybar_counts_missed_occurrences_through_yesterday(self):
         event = reminders.add_reminder("Task", "Task", ["wed", "sun"], "21:00")
-        with reminders.database() as connection:
-            connection.execute(
-                "UPDATE event_state SET pending = 1, acknowledged_date = ? WHERE event_id = ?",
-                ("2026-12-02", event),
-            )
-
+        due_today = datetime(2026, 12, 16, 22)
+        tomorrow = due_today + timedelta(days=1)
+        cases = [
+            ("2026-12-13", due_today, "Task"),
+            ("2026-12-13", tomorrow, "Task (1)"),
+            ("2026-12-02", due_today, "Task (3)"),
+            ("2026-12-02", tomorrow, "Task (4)"),
+        ]
         with patch.object(reminders, "datetime", wraps=datetime) as clock:
-            for hour, count in [(20, 3), (21, 4)]:
-                with self.subTest(hour=hour):
-                    clock.now.return_value = datetime(2026, 12, 16, hour)
+            for acknowledged, now, expected in cases:
+                with self.subTest(acknowledged=acknowledged, now=now):
+                    with reminders.database() as connection:
+                        connection.execute(
+                            """UPDATE event_state SET pending = 1, acknowledged_date = ?
+                               WHERE event_id = ?""",
+                            (acknowledged, event),
+                        )
+                    clock.now.return_value = now
                     output = StringIO()
                     with redirect_stdout(output):
                         reminders.query_pending(polybar_format=True)
-                    self.assertIn(f"Task ({count})", output.getvalue().strip().split(", "))
+                    self.assertIn(expected, output.getvalue().strip().split(", "))
 
     def test_unknown_and_future_ack_leave_no_history(self):
         for event, day in [(999, None), (1, date.today() + timedelta(days=1))]:
