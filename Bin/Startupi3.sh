@@ -3,7 +3,8 @@
 /home/christian/Bin/StartSocials.sh &
 /home/christian/Bin/StartupTerminali3.sh &
 spotify &
-/home/christian/Bin/Mails &
+/home/christian/Bin/Mails.sh &
+/home/christian/Bin/clearStartupUrgency.py &
 mails_pid=$!
 #exec /home/christian/Bin/Calendar.sh&
 
