@@ -6,7 +6,7 @@ YELLOW_LIMIT=80  # under load
 # Above 70°C is dangerous (red)
 
 # --- Get temperature from sensors ---
-TEMP_RAW=$(/usr/bin/sensors | awk '{print $2}' | sed -n '3p')
+TEMP_RAW=$(/usr/bin/sensors | awk '{print $4}' | sed -n '3p')
 
 # --- Clean up the raw value ---
 TEMP_CLEAN=$(echo "$TEMP_RAW" | tr -d '+°C' | sed 's/,/./g' | sed 's/[^0-9.]//g')
@@ -25,16 +25,16 @@ TEMP_INT=$(awk -v t="$TEMP_CLEAN" 'BEGIN {
 
 # --- Choose color & icon based on temperature ---
 if [ "$TEMP_INT" -lt "$GREEN_LIMIT" ]; then
-  COLOR="#00FF00"   # Green
+  COLOR="#0000FF"   # Blue
   ICON=""
 elif [ "$TEMP_INT" -lt "$YELLOW_LIMIT" ]; then
-  COLOR="#FFFF00"   # Yellow
+  COLOR="#9200FF"   # Purple
   ICON=""
 else
-  COLOR="#FF0000"   # Red
+  COLOR="#FF00FF"   # Magenta
   ICON=""
 fi
 
 # --- Output for Polybar ---
 # echo "%{F$COLOR}${ICON} ${TEMP_INT}°C %{F-}"
-echo "%{F$COLOR}${TEMP_INT}°C %{F-}"
+echo "${TEMP_INT}°C%{F$COLOR} %{F-}"
