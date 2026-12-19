@@ -3,9 +3,9 @@
 
 Usage: brotabControle.py left|right|up|down|split [--dry-run]
 The short directions l/r/u/d also work. Requires i3ipc, brotab (with the
-browser extension connected), and xdotool. Moving the last tab closes the
-source window. A directional dry run briefly focuses both windows to identify them,
-then restores the original focus without moving any tabs.
+browser extension connected). Splitting also requires xdotool. Moving the last
+tab closes the source window. Directional discovery and dry runs leave focus
+alone and require a unique match for the destination window's title.
 After merging, the previously selected source tab is selected in the destination.
 Inactive tabs are moved first so they are not selected in the source window.
 The split command moves only the selected tab, preserving its page state
@@ -13,6 +13,7 @@ and history, and focuses the new window.
 """
 
 import argparse
+from base64 import urlsafe_b64encode
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,7 @@ import i3ipc
 
 
 BRAVE_CLASS = "brave-browser"
+BRAVE_TITLE_SUFFIX = " - Brave"
 TIMEOUT = 2.0
 COMMAND_TIMEOUT = 5.0
 POLL_INTERVAL = 0.05
@@ -139,7 +141,7 @@ def focus_window(i3, xdotool_path, node):
     run_command(xdotool_path, "windowactivate", "--sync", str(node.window))
 
 
-def focus_and_get_tab(i3, brotab_path, xdotool_path, node, exclude=None):
+def focus_and_get_tab(i3, brotab_path, xdotool_path, node):
     """Identify the selected tab of a specific i3/X11 window."""
     focus_window(i3, xdotool_path, node)
     deadline = time.monotonic() + TIMEOUT
@@ -152,8 +154,7 @@ def focus_and_get_tab(i3, brotab_path, xdotool_path, node, exclude=None):
         # `active` alone means the selected tab in EVERY browser window.
         # Taking its first row can silently merge the wrong windows. Require
         # one focused result, stable across two polls, instead of guessing.
-        window_id = tab_to_window_id(tabs[0]) if len(tabs) == 1 else None
-        if window_id and window_id != exclude:
+        if len(tabs) == 1:
             if tabs[0] == previous:
                 return tabs[0]
             previous = tabs[0]
@@ -166,11 +167,32 @@ def focus_and_get_tab(i3, brotab_path, xdotool_path, node, exclude=None):
     )
 
 
-def focus_and_map_window(i3, brotab_path, xdotool_path, node, exclude=None):
-    """Map an i3/X11 window to a Brotab window by focusing it first."""
-    return tab_to_window_id(
-        focus_and_get_tab(i3, brotab_path, xdotool_path, node, exclude=exclude)
-    )
+def read_brotab_rows(address, prefix, endpoint):
+    """Read from the identified mediator without rediscovering clients."""
+    with urlopen(f"http://{address}/{endpoint}", timeout=COMMAND_TIMEOUT) as response:
+        rows = response.read().decode("utf-8").splitlines()
+    return "\n".join(f"{prefix}.{row}" for row in rows if row.strip())
+
+
+def match_target_window(tree, target, active_rows, source_id):
+    """Match the destination's i3 title to one selected tab in the source client."""
+    title = target.name
+    regular_window = (target.window_instance or "").lower() == BRAVE_CLASS
+    if not title or (regular_window and not title.endswith(BRAVE_TITLE_SUFFIX)):
+        raise RuntimeError(f"No Brave tab title available for {title!r}.")
+    tab_title = title.removesuffix(BRAVE_TITLE_SUFFIX) if regular_window else title
+    if not tab_title:
+        raise RuntimeError(f"No Brave tab title available for {title!r}.")
+    if sum(is_brave_window(node) and node.name == title for node in tree.leaves()) != 1:
+        raise RuntimeError(f"More than one Brave window has the title {title!r}.")
+    matches = [
+        tab_to_window_id(get_tab_ids(row)[0])
+        for row in active_rows.splitlines()
+        if row.split("\t", 2)[1:2] == [tab_title]
+    ]
+    if len(matches) != 1 or matches[0] == source_id:
+        raise RuntimeError(f"Could not uniquely identify {title!r} in the source Brotab client.")
+    return matches[0]
 
 
 def move_tabs_via_brotab_api(
@@ -269,17 +291,18 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     side = SIDE_ALIASES.get(args.side, args.side)
     brotab_path = ensure_command("brotab")
-    xdotool_path = ensure_command("xdotool")
     try:
         i3 = i3ipc.Connection()
     except Exception as exc:
         # i3ipc uses a plain Exception when it cannot discover an IPC socket.
         raise RuntimeError(f"Could not connect to i3: {exc}") from exc
-    focused = i3.get_tree().find_focused()
+    tree = i3.get_tree()
+    focused = tree.find_focused()
     if focused is None or not is_brave_window(focused):
         raise RuntimeError("The focused window is not a Brave window.")
     # Splitting also works when this is the only Brave window on the workspace.
     if args.side == "split":
+        xdotool_path = ensure_command("xdotool")
         return split_focused_tab(i3, brotab_path, xdotool_path, focused, args.dry_run)
     workspace = focused.workspace()
     if workspace is None:
@@ -292,50 +315,54 @@ def main(argv=None) -> int:
     clients = get_brotab_clients(brotab_path)
     if not clients:
         raise RuntimeError("No Brotab clients found. Check the Brave Brotab extension.")
-    moved = False
-    try:
-        selected_tab = focus_and_get_tab(i3, brotab_path, xdotool_path, focused)
-        source_id = tab_to_window_id(selected_tab)
-        target_id = focus_and_map_window(i3, brotab_path, xdotool_path, target, exclude=source_id)
-        if source_id.split(".")[0] != target_id.split(".")[0]:
-            raise RuntimeError("Source and target windows belong to different Brotab clients.")
-        # Prefixes are assigned during discovery. Abort if clients changed
-        # while mapping, rather than sending IDs to a different browser.
-        if get_brotab_clients(brotab_path) != clients:
-            raise RuntimeError("Brotab clients changed during discovery; try again.")
-        tabs = get_tab_ids(run_command(brotab_path, "list"))
-        source_tabs = [tab for tab in tabs if tab_to_window_id(tab) == source_id]
-        target_tabs = [tab for tab in tabs if tab_to_window_id(tab) == target_id]
-        if not source_tabs or not target_tabs:
-            raise RuntimeError("Source or target tabs disappeared during discovery; try again.")
-        if selected_tab not in source_tabs:
-            raise RuntimeError("The selected source tab disappeared during discovery; try again.")
-        print(f"Moving {len(source_tabs)} tab(s) from {focused.name!r} to {target.name!r} ({side}).")
-        if args.dry_run:
-            print("Dry run: no tabs were moved.")
-            return 0
-        move_tabs_via_brotab_api(
-            clients, source_tabs, target_id, len(target_tabs), selected_tab=selected_tab,
-        )
-        moved = True
-        focus_window(i3, xdotool_path, target)
-        # Moving tabs does not select them. Keep the source's selected tab
-        # active, using its new window ID and pinning the original client.
-        prefix, target_window = target_id.split(".")
-        tab_number = selected_tab.rsplit(".", 1)[1]
-        run_command(
-            brotab_path, "--target", clients[prefix], "activate", "--focused",
-            f"a.{target_window}.{tab_number}",
-        )
+    selected = get_tab_ids(run_command(brotab_path, "query", "+active", "+windowFocused"))
+    if len(selected) != 1:
+        raise RuntimeError("Could not identify the focused Brave tab. Check its Brotab extension.")
+    selected_tab = selected[0]
+    source_id = tab_to_window_id(selected_tab)
+    prefix, _ = source_id.split(".")
+    # CLI prefixes can change when a browser connects or disconnects. Check
+    # them before using the selected tab ID against a pinned mediator address.
+    if get_brotab_clients(brotab_path) != clients or prefix not in clients:
+        raise RuntimeError("Brotab clients changed during discovery; try again.")
+    address = clients[prefix]
+    active_query = urlsafe_b64encode(b'{"active":true}').decode("ascii")
+    active_rows = read_brotab_rows(address, prefix, f"query_tabs/{active_query}")
+    if selected_tab not in get_tab_ids(active_rows):
+        raise RuntimeError("The selected source tab changed during discovery; try again.")
+    tabs = get_tab_ids(read_brotab_rows(address, prefix, "list_tabs"))
+
+    latest = i3.get_tree()
+    current = latest.find_focused()
+    neighbor = latest.find_by_id(target.id)
+    if current is None or current.id != focused.id:
+        raise RuntimeError("Window focus changed during discovery; try again.")
+    if current.name != focused.name or neighbor is None or neighbor.name != target.name:
+        raise RuntimeError("A Brave window changed during discovery; try again.")
+    target_id = match_target_window(latest, neighbor, active_rows, source_id)
+    source_tabs = [tab for tab in tabs if tab_to_window_id(tab) == source_id]
+    target_tabs = [tab for tab in tabs if tab_to_window_id(tab) == target_id]
+    if not source_tabs or not target_tabs:
+        raise RuntimeError("Source or target tabs disappeared during discovery; try again.")
+    if selected_tab not in source_tabs:
+        raise RuntimeError("The selected source tab disappeared during discovery; try again.")
+
+    print(f"Moving {len(source_tabs)} tab(s) from {focused.name!r} to {target.name!r} ({side}).")
+    if args.dry_run:
+        print("Dry run: no tabs were moved.")
         return 0
-    finally:
-        # Mapping temporarily focuses the target. Restore focus after a dry
-        # run or failure; after a move the source window may no longer exist.
-        if not moved:
-            try:
-                focus_window(i3, xdotool_path, focused)
-            except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
-                print(f"Could not restore the original focus: {exc}", file=sys.stderr)
+    move_tabs_via_brotab_api(
+        clients, source_tabs, target_id, len(target_tabs), selected_tab=selected_tab,
+    )
+    # The moved tab keeps its numeric ID. Activating it also focuses the
+    # destination window, so the first explicit focus change happens here.
+    _, target_window = target_id.split(".")
+    tab_number = selected_tab.rsplit(".", 1)[1]
+    run_command(
+        brotab_path, "--target", address, "activate", "--focused",
+        f"a.{target_window}.{tab_number}",
+    )
+    return 0
 
 
 def cli() -> int:
