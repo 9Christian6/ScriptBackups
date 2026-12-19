@@ -7,8 +7,9 @@ exec spotify&
 # exec /home/christian/Bin/Soundcloud.sh&
 exec /home/christian/Bin/NextcloudBraveLogin.py --hizmail &
 exec /home/christian/Bin/NextcloudBraveLogin.py --protonmail &
+exec $BIN/Calendar.sh &
 exec "$HOME/Bin/LifeTimeline.sh" &
-exec thunderbird&
+# exec thunderbird&
 
 exec /snap/bin/discord&
 # exec /usr/bin/nextcloud --background&
