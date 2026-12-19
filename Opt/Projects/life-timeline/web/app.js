@@ -113,6 +113,7 @@ function appendMonth() {
   for (const day of days) {
     const node = element('article', '', 'day');
     if (oldestFirst()) node.dataset.oldestFirst = '';
+    if (currentView === 'journal') node.classList.add('has-journal');
     if (day.photos && (currentView === 'timeline' || currentView === 'photos')) {
       node.classList.add('has-photos');
     }
@@ -124,7 +125,12 @@ function appendMonth() {
       for (let i = 0; i < day.photos; i++) grid.append(element('div', '', 'tile'));
       node.append(grid);
     }
-    if (day.photos || day.routes) {
+    if (node.classList.contains('has-journal')) {
+      const entries = element('div', '', 'journal-entries');
+      entries.setAttribute('aria-busy', 'true');
+      node.append(entries);
+    }
+    if (node.classList.contains('has-photos') || node.classList.contains('has-journal')) {
       node.dataset.date = day.date;
       dayObserver.observe(node);
     }
@@ -136,7 +142,7 @@ function appendMonth() {
 function makeDayHeader(day) {
   const header = element('header', '', 'day-header');
   const links = element('div', '', 'day-links');
-  if (day.journal) links.append(link('Journal', 'journal=' + day.date));
+  if (day.journal && currentView !== 'journal') links.append(link('Journal', 'journal=' + day.date));
   if (day.routes) links.append(link(day.routes === 1 ? 'Walk route' : day.routes + ' walks', 'walks=' + day.date));
   header.append(element('h3', formatDay(day.date)), links);
   return header;
@@ -148,8 +154,25 @@ const dayObserver = new IntersectionObserver(entries => {
     const node = entry.target;
     dayObserver.unobserve(node);
     if (node.classList.contains('has-photos')) fillPhotos(node);
+    if (node.classList.contains('has-journal')) fillJournal(node);
   }
 }, { rootMargin: '350px' });
+
+function journalParagraphs(entries) {
+  return entries.map(text => element('p', text, 'entry'));
+}
+
+async function fillJournal(node) {
+  const entries = node.querySelector('.journal-entries');
+  try {
+    const day = await loadDay(node.dataset.date);
+    entries.replaceChildren(...journalParagraphs(day.journal));
+  } catch (error) {
+    entries.replaceChildren(element('p', error.message));
+  } finally {
+    entries.removeAttribute('aria-busy');
+  }
+}
 
 async function fillPhotos(node) {
   const grid = node.querySelector('.grid');
@@ -291,7 +314,7 @@ async function showDetail() {
     if (location.hash.slice(1) !== hash || !detail.open) return;
     title.textContent += ' · ' + formatDay(value);
     if (kind === 'journal') {
-      content.replaceChildren(...day.journal.map(text => element('p', text, 'entry')));
+      content.replaceChildren(...journalParagraphs(day.journal));
     } else if (day.routes.length === 1) {
       location.replace('#route=' + day.routes[0].id);
     } else {
