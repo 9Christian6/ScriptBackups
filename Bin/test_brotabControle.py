@@ -288,7 +288,28 @@ class MainTests(unittest.TestCase):
         other = window(3)
         other.name = self.target.name
         self.tree.leaves.return_value.append(other)
-        with self.assertRaisesRegex(RuntimeError, "More than one Brave window"):
+        with self.assertRaisesRegex(RuntimeError, "More than one possible Brave destination"):
+            self.run_main("right")
+        self.move.assert_not_called()
+        self.focus.assert_not_called()
+
+    def test_same_title_as_source_merges_into_the_other_window(self):
+        self.source.name = self.target.name = "New Tab - Brave"
+        self.active = "a.1.11\tNew Tab\tbrave://newtab/\na.2.20\tNew Tab\tbrave://newtab/\n"
+        self.listed = self.listed.replace("Tab 2", "Tab 1")
+        self.assertEqual(self.run_main("right", "--dry-run"), 0)
+        self.move.assert_not_called()
+        self.assertEqual(self.run_main("right"), 0)
+        self.move.assert_called_once_with(
+            self.client_map, ["a.1.42", "a.1.11"], "a.2", 1, selected_tab="a.1.11",
+        )
+        self.focus.assert_not_called()
+        self.i3.command.assert_not_called()
+
+    def test_same_title_as_source_requires_the_destination_to_be_connected(self):
+        self.target.name = self.source.name
+        self.active = self.active.splitlines()[0]
+        with self.assertRaisesRegex(RuntimeError, "Could not uniquely identify"):
             self.run_main("right")
         self.move.assert_not_called()
         self.focus.assert_not_called()

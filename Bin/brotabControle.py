@@ -5,7 +5,7 @@ Usage: brotabControle.py left|right|up|down|split [--dry-run]
 The short directions l/r/u/d also work. Requires i3ipc, brotab (with the
 browser extension connected). Splitting also requires xdotool. Moving the last
 tab closes the source window. Directional discovery and dry runs leave focus
-alone and require a unique match for the destination window's title.
+alone. When two windows share a title, the focused source can distinguish them.
 After merging, the previously selected source tab is selected in the destination.
 Inactive tabs are moved first so they are not selected in the source window.
 The split command moves only the selected tab, preserving its page state
@@ -174,7 +174,7 @@ def read_brotab_rows(address, prefix, endpoint):
     return "\n".join(f"{prefix}.{row}" for row in rows if row.strip())
 
 
-def match_target_window(tree, target, active_rows, source_id):
+def match_target_window(tree, focused, target, active_rows, source_id):
     """Match the destination's i3 title to one selected tab in the source client."""
     title = target.name
     regular_window = (target.window_instance or "").lower() == BRAVE_CLASS
@@ -183,16 +183,24 @@ def match_target_window(tree, target, active_rows, source_id):
     tab_title = title.removesuffix(BRAVE_TITLE_SUFFIX) if regular_window else title
     if not tab_title:
         raise RuntimeError(f"No Brave tab title available for {title!r}.")
-    if sum(is_brave_window(node) and node.name == title for node in tree.leaves()) != 1:
-        raise RuntimeError(f"More than one Brave window has the title {title!r}.")
-    matches = [
+    native_matches = {
+        node.id for node in tree.leaves() if is_brave_window(node) and node.name == title
+    }
+    matches = {
         tab_to_window_id(get_tab_ids(row)[0])
         for row in active_rows.splitlines()
         if row.split("\t", 2)[1:2] == [tab_title]
-    ]
-    if len(matches) != 1 or matches[0] == source_id:
+    }
+    # The focused-window query already identified the source on both sides.
+    # Remove that known pair before checking whether the destination is unique.
+    if focused.id in native_matches and source_id in matches:
+        native_matches.remove(focused.id)
+        matches.remove(source_id)
+    if native_matches != {target.id}:
+        raise RuntimeError(f"More than one possible Brave destination has the title {title!r}.")
+    if len(matches) != 1 or source_id in matches:
         raise RuntimeError(f"Could not uniquely identify {title!r} in the source Brotab client.")
-    return matches[0]
+    return matches.pop()
 
 
 def move_tabs_via_brotab_api(
@@ -339,7 +347,7 @@ def main(argv=None) -> int:
         raise RuntimeError("Window focus changed during discovery; try again.")
     if current.name != focused.name or neighbor is None or neighbor.name != target.name:
         raise RuntimeError("A Brave window changed during discovery; try again.")
-    target_id = match_target_window(latest, neighbor, active_rows, source_id)
+    target_id = match_target_window(latest, current, neighbor, active_rows, source_id)
     source_tabs = [tab for tab in tabs if tab_to_window_id(tab) == source_id]
     target_tabs = [tab for tab in tabs if tab_to_window_id(tab) == target_id]
     if not source_tabs or not target_tabs:
