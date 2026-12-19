@@ -2,7 +2,7 @@
 
 Launch Life Timeline with `~/Bin/LifeTimeline.sh`. The launcher starts a user systemd service and opens a Brave app window at http://127.0.0.1:4001/. The first scan may take a few seconds. After new files are copied in, allow up to a minute for the server to rescan, then reload the window.
 
-The timeline groups photos, videos, journal entries and walking routes by local date. Use the sidebar or the month picker to jump through the library. Select a thumbnail to open the viewer, where the left and right arrow keys move through that day. Choose **Original** to save the source file. Video playback depends on Brave's codec support. In **Timeline**, use **Sort by date** to switch between newest and oldest first.
+The timeline groups photos, videos, journal entries and walking routes by local date. Use the sidebar or the month picker to jump through the library. **Journal** shows full entries with thumbnail links to that day's photos and videos. Select a thumbnail to open the viewer, where the left and right arrow keys move through that day. Choose **Original** to save the source file. Video playback depends on Brave's codec support. In **Timeline**, use **Sort by date** to switch between newest and oldest first.
 
 Use **Dark mode** in the sidebar to switch between light and dark. Open **Appearance** to customize each mode’s background, text and accent colors or enter an installed font family. The default is CustomJetBrains, the font configured in Kitty. Brave remembers your changes in Timeline's own profile.
 
@@ -25,4 +25,19 @@ On i3, `~/Bin/Startupi3.sh` starts the launcher. Brave runs with class `Timeline
 
 Source files are read in place. Thumbnails are generated locally with ImageMagick or FFmpeg, and ExifTool supplies photo capture dates. The Calendar link opens the existing calendar web address while its service is running.
 
-To rebuild, run `cargo build --release` in this directory, then run `systemctl --user restart life-timeline.service` if the service is already running. The unit and launcher templates are in `launch/`.
+## Installation
+
+The supplied service expects the project in `~/Opt/Projects/life-timeline`. Install Rust, ImageMagick, FFmpeg and ExifTool to build and run the server. The launcher also uses Brave, curl and user systemd.
+
+From the project directory:
+
+```sh
+cargo build --release
+mkdir -p ~/.config/systemd/user ~/Bin
+install -m 644 launch/life-timeline.service ~/.config/systemd/user/life-timeline.service
+install -m 755 launch/LifeTimeline.sh ~/Bin/LifeTimeline.sh
+systemctl --user daemon-reload
+~/Bin/LifeTimeline.sh
+```
+
+After rebuilding an installed version, restart it with `systemctl --user restart life-timeline.service`.

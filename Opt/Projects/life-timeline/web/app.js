@@ -167,11 +167,45 @@ async function fillJournal(node) {
   try {
     const day = await loadDay(node.dataset.date);
     entries.replaceChildren(...journalParagraphs(day.journal));
+    if (day.photos.length) {
+      const strip = element('div', '', 'journal-photos');
+      strip.setAttribute('role', 'group');
+      strip.setAttribute('aria-label', 'Photos and videos');
+      strip.append(...day.photos.map((media, index) => {
+        const tile = mediaTile('a', media);
+        tile.href = mediaSource(media);
+        tile.addEventListener('click', event => {
+          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          openMedia(node.dataset.date, day, index);
+        });
+        return tile;
+      }));
+      entries.append(strip);
+    }
   } catch (error) {
     entries.replaceChildren(element('p', error.message));
   } finally {
     entries.removeAttribute('aria-busy');
   }
+}
+
+function mediaTile(tag, media) {
+  const tile = element(tag, '', 'tile');
+  const image = element('img');
+  image.alt = '';
+  image.decoding = 'async';
+  image.loading = 'lazy';
+  image.src = '/thumb/' + media.id;
+  image.addEventListener('error', () => {
+    image.hidden = true;
+    tile.append(element('span', 'Preview unavailable', 'failure'));
+  });
+  tile.title = media.name;
+  tile.setAttribute('aria-label', media.name);
+  tile.append(image);
+  if (media.video) tile.append(element('span', '▶', 'play'));
+  return tile;
 }
 
 async function fillPhotos(node) {
@@ -180,21 +214,8 @@ async function fillPhotos(node) {
     const stored = await loadDay(node.dataset.date);
     const data = Object.hasOwn(node.dataset, 'oldestFirst') ? { ...stored, photos: stored.photos.toReversed() } : stored;
     grid.replaceChildren(...data.photos.map((media, index) => {
-      const tile = element('button', '', 'tile');
-      const image = element('img');
-      image.alt = '';
-      image.decoding = 'async';
-      image.loading = 'lazy';
-      image.src = '/thumb/' + media.id;
-      image.addEventListener('error', () => {
-        image.hidden = true;
-        tile.append(element('span', 'Preview unavailable', 'failure'));
-      });
+      const tile = mediaTile('button', media);
       tile.type = 'button';
-      tile.title = media.name;
-      tile.setAttribute('aria-label', media.name);
-      tile.append(image);
-      if (media.video) tile.append(element('span', '▶', 'play'));
       tile.onclick = () => openMedia(node.dataset.date, data, index);
       return tile;
     }));
@@ -209,6 +230,10 @@ function openMedia(date, data, index) {
   selection = { date, data, index };
   if (!viewer.open) viewer.showModal();
   showMedia();
+}
+
+function mediaSource(media) {
+  return (media.converted ? '/preview/' : '/media/') + media.id;
 }
 
 function showMedia() {
@@ -226,7 +251,7 @@ function showMedia() {
   } else {
     media.alt = item.name;
   }
-  media.src = (item.converted ? '/preview/' : '/media/') + item.id;
+  media.src = mediaSource(item);
   const display = byId('media-display');
   media.addEventListener('error', () => {
     if (media.parentElement === display) {
