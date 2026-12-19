@@ -19,6 +19,7 @@
       <button type="button" data-view="walks">Walks</button>
     </nav>
     <div class="sidebar-footer">
+      <button type="button" id="dark-mode-button" aria-pressed="false">Dark mode</button>
       <button type="button" id="appearance-button">Appearance</button>
       <a class="calendar" href="http://127.0.0.1:4000/calendar/" target="_blank" rel="noopener noreferrer">Calendar ↗</a>
     </div>
@@ -54,7 +55,7 @@
     </header>
     <div class="appearance-fields">
       <label>Theme
-        <select id="theme-mode">
+        <select id="theme-mode" aria-label="Theme">
           <option value="light">Light</option>
           <option value="dark">Dark</option>
         </select>

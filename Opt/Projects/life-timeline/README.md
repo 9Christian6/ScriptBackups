@@ -4,7 +4,7 @@ Launch Life Timeline with `~/Bin/LifeTimeline.sh`. The launcher starts a user sy
 
 The timeline groups photos, videos, journal entries and walking routes by local date. Use the sidebar or the month picker to jump through the library. Select a thumbnail to open the viewer, where the left and right arrow keys move through that day. Choose **Original** to save the source file. Video playback depends on Brave's codec support. In **Timeline**, use **Sort by date** to switch between newest and oldest first.
 
-Use **Appearance** in the sidebar to switch between Light and Dark, customize each mode’s background, text and accent colors, or enter an installed font family. The default is CustomJetBrains, the font configured in Kitty. Brave remembers your changes in Timeline's own profile.
+Use **Dark mode** in the sidebar to switch between light and dark. Open **Appearance** to customize each mode’s background, text and accent colors or enter an installed font family. The default is CustomJetBrains, the font configured in Kitty. Brave remembers your changes in Timeline's own profile.
 
 | Source | Default | Environment override |
 | --- | --- | --- |

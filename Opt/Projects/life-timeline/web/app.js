@@ -348,6 +348,7 @@ window.addEventListener('hashchange', showDetail);
 
 const appearance = byId('appearance');
 const themeMode = byId('theme-mode');
+const darkMode = byId('dark-mode-button');
 const colorFields = [
   [byId('theme-background'), '--surface', '#181d1b'],
   [byId('theme-text'), '--ink', '#e7ede8'],
@@ -358,6 +359,7 @@ themeMode.value = localStorage.getItem('theme-mode') === 'dark' ? 'dark' : 'ligh
 const colorKey = input => themeMode.value === 'dark' ? input.id + '-dark' : input.id;
 
 function loadPalette() {
+  darkMode.setAttribute('aria-pressed', String(themeMode.value === 'dark'));
   for (const [input, , darkDefault] of colorFields) {
     const defaults = themeMode.value === 'dark' ? darkDefault : input.defaultValue;
     input.value = localStorage.getItem(colorKey(input)) ?? defaults;
@@ -380,10 +382,16 @@ for (const [input] of colorFields) {
 fontField.value = localStorage.getItem(fontField.id) ?? fontField.defaultValue;
 fontField.addEventListener('input', applyAppearance);
 fontField.addEventListener('change', () => localStorage.setItem(fontField.id, fontField.value));
-themeMode.addEventListener('change', () => {
+function saveThemeMode() {
   localStorage.setItem(themeMode.id, themeMode.value);
   loadPalette();
   applyAppearance();
+}
+
+themeMode.addEventListener('change', saveThemeMode);
+darkMode.addEventListener('click', () => {
+  themeMode.value = themeMode.value === 'dark' ? 'light' : 'dark';
+  saveThemeMode();
 });
 loadPalette();
 applyAppearance();

@@ -28,10 +28,10 @@ nav button { text-align: left; border: 0; border-radius: 7px; padding: 10px 13px
 nav button:hover, nav button[aria-current] { color: var(--green); background: var(--active); }
 nav button[aria-current] { font-weight: 700; }
 .sidebar-footer { margin-top: auto; display: grid; gap: 8px; }
-.calendar, #appearance-button { font-size: .88rem; padding: 5px 13px; text-decoration: none; }
-#appearance-button { border: 0; border-radius: 7px; color: var(--green); background: transparent; text-align: left; }
+.sidebar-footer a, .sidebar-footer button { font-size: .88rem; padding: 5px 13px; text-decoration: none; }
+.sidebar-footer button { border: 0; border-radius: 7px; color: var(--green); background: transparent; text-align: left; }
 .calendar:hover, .day-links a:hover { text-decoration: underline; }
-#appearance-button:hover { background: var(--active); }
+.sidebar-footer button:hover, .sidebar-footer button[aria-pressed="true"] { background: var(--active); }
 main { width: 100%; max-width: 1540px; padding: 44px clamp(22px, 4vw, 65px) 65px; min-width: 0; }
 .masthead { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding: 0 0 25px; border-bottom: 1px solid var(--line); }
 h1, h2 { font-weight: 600; margin: 0; }
@@ -94,7 +94,7 @@ dialog::backdrop { background: #131d17a6; }
   nav { order: 3; width: 100%; display: flex; gap: 3px; overflow-x: auto; }
   nav button { padding: 5px 9px; }
   .sidebar-footer { display: flex; gap: 3px; margin: 0; }
-  .calendar, #appearance-button { padding: 4px 6px; }
+  .sidebar-footer a, .sidebar-footer button { padding: 4px 6px; }
   main { padding: 25px 15px; }
   .masthead { align-items: start; flex-wrap: wrap; }
 }
