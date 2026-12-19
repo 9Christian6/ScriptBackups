@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Life Timeline</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/style.css">
+  <script src="/vendor/leaflet/leaflet.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -16,7 +18,10 @@
       <button type="button" data-view="journal">Journal</button>
       <button type="button" data-view="walks">Walks</button>
     </nav>
-    <a class="calendar" href="http://127.0.0.1:4000/calendar/" target="_blank" rel="noopener noreferrer">Calendar ↗</a>
+    <div class="sidebar-footer">
+      <button type="button" id="appearance-button">Appearance</button>
+      <a class="calendar" href="http://127.0.0.1:4000/calendar/" target="_blank" rel="noopener noreferrer">Calendar ↗</a>
+    </div>
   </aside>
   <main>
     <header class="masthead">
@@ -24,12 +29,52 @@
         <h1 id="page-title">Timeline</h1>
         <p id="counts"></p>
       </div>
-      <label id="jump" hidden><span>Jump to month</span><select id="month-select" aria-label="Jump to month"></select></label>
+      <div class="timeline-controls">
+        <label id="sort" hidden>
+          <span>Sort by date</span>
+          <select id="sort-select">
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
+        </label>
+        <label id="jump" hidden><span>Jump to month</span><select id="month-select" aria-label="Jump to month"></select></label>
+        <button id="sync-photos" type="button">Sync photos</button>
+      </div>
     </header>
+    <p id="sync-result" role="status" hidden></p>
     <div id="status" role="status">Indexing your library…</div>
     <div id="timeline"></div>
-    <button id="older" type="button" hidden>Load older months</button>
+    <button id="more" type="button" hidden>Load more months</button>
   </main>
+
+  <dialog id="appearance" aria-labelledby="appearance-title">
+    <header class="detail-header">
+      <h2 id="appearance-title">Appearance</h2>
+      <form method="dialog"><button class="close" aria-label="Close appearance settings">×</button></form>
+    </header>
+    <div class="appearance-fields">
+      <label>Theme
+        <select id="theme-mode">
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <label>Background <input type="color" id="theme-background" value="#fcfaf6"></label>
+      <label>Text <input type="color" id="theme-text" value="#232b25"></label>
+      <label>Accent <input type="color" id="theme-accent" value="#214e3f"></label>
+      <label class="font-field">Font family
+        <input type="text" id="theme-font" value="CustomJetBrains" list="fonts" maxlength="100">
+      </label>
+      <datalist id="fonts">
+        <option value="CustomJetBrains">
+        <option value="DejaVu Sans">
+        <option value="DejaVu Sans Mono">
+        <option value="Liberation Sans">
+        <option value="Liberation Serif">
+      </datalist>
+      <button type="button" id="reset-appearance">Restore defaults</button>
+    </div>
+  </dialog>
 
   <dialog id="detail" aria-labelledby="detail-title">
     <header class="detail-header">

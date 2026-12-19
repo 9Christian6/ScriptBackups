@@ -13,3 +13,12 @@
 - Checked JPEG, HEIC, DNG and video thumbnails, HEIC and DNG previews, and video byte-range serving.
 - Tested the timeline, photo viewer, journal, month picker, a native walk preview, and a GPX download in Brave. Verified GPX and KML fixtures and both native formats.
 - Opened the installed launcher in the desktop Brave session and verified that repeating the Pixel import copies no duplicate files.
+
+## Desktop updates
+
+- Put a zoomable OpenStreetMap basemap behind walk routes and keep the route visible when tiles fail.
+- Add a persistent newest-first or oldest-first order for the Timeline view and persistent Light and Dark appearance controls with separate palettes and CustomJetBrains as the default.
+- Launch the dedicated Brave profile from i3 startup with class `Timeline` and tile it on workspace 14.
+- Trigger the existing photo folder pair from the **Sync photos** button using FolderSync's supported Android deep link.
+
+Verified the updated timeline and both theme palettes in Brave, including reload persistence, map placement and attribution with test tiles, and FolderSync dispatch with a simulated ADB response. Verified that the real pair-specific link resolves to FolderSync on the connected Pixel and that i3 tiles the Timeline window on workspace 14.

@@ -1,13 +1,14 @@
+mod foldersync;
 mod index;
 mod location_tracker;
 
 use axum::{
     Json, Router,
     extract::{Path as RequestPath, Request, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use chrono::NaiveDate;
 use index::{Index, Sources};
@@ -32,6 +33,8 @@ struct App {
     index: Arc<RwLock<Option<Index>>>,
     cache: PathBuf,
     renders: Arc<Semaphore>,
+    sync: Arc<Semaphore>,
+    sync_config: PathBuf,
     port: u16,
 }
 
@@ -65,7 +68,7 @@ async fn private_http(State(app): State<App>, request: Request, next: Next) -> R
         ("cross-origin-resource-policy", "same-origin"),
         (
             "content-security-policy",
-            "default-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
+            "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
         ),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
@@ -97,6 +100,40 @@ async fn summary(State(app): State<App>) -> Json<serde_json::Value> {
         "undated": index.undated.iter().map(|id| &index.routes[id]).map(route_link).collect::<Vec<_>>(),
         "warnings": index.warnings,
     }))
+}
+
+async fn sync_photos(State(app): State<App>, headers: HeaderMap) -> Response {
+    let origin = format!("http://127.0.0.1:{}", app.port);
+    if headers
+        .get(header::ORIGIN)
+        .is_none_or(|value| value != origin.as_str())
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Ok(permit) = app.sync.try_acquire_owned() else {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "message": "A sync request is being sent." })),
+        )
+            .into_response();
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        foldersync::send(&app.sync_config)
+    })
+    .await;
+    let (status, message) = match result {
+        Ok(Ok(())) => (
+            StatusCode::ACCEPTED,
+            "Sync requested. Check FolderSync on the Pixel for progress.",
+        ),
+        Ok(Err(message)) => (StatusCode::SERVICE_UNAVAILABLE, message),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not send the sync request.",
+        ),
+    };
+    (status, Json(json!({ "message": message }))).into_response()
 }
 
 fn route_link(route: &index::Route) -> serde_json::Value {
@@ -265,6 +302,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let home = PathBuf::from(env::var_os("HOME").ok_or("HOME is unset")?);
     let cache_home = configured_path("XDG_CACHE_HOME", home.join(".cache"));
     let data_home = configured_path("XDG_DATA_HOME", home.join(".local/share"));
+    let config_home = configured_path("XDG_CONFIG_HOME", home.join(".config"));
     let sources = Sources {
         photos: configured_path("TIMELINE_PHOTOS", home.join("Pictures/Pixel")),
         journal: configured_path("TIMELINE_JOURNAL", home.join("Documents/Tagebuch.txt")),
@@ -283,6 +321,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         index: Arc::default(),
         cache,
         renders: Arc::new(Semaphore::new(3)),
+        sync: Arc::new(Semaphore::new(1)),
+        sync_config: config_home.join("life-timeline/foldersync-url"),
         port: listener.local_addr()?.port(),
     };
     let index = Arc::clone(&app.index);
@@ -329,8 +369,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 )
             }),
         )
+        .route(
+            "/vendor/leaflet/leaflet.css",
+            get(|| async {
+                asset(
+                    include_str!("../web/vendor/leaflet/leaflet.css"),
+                    "text/css; charset=utf-8",
+                )
+            }),
+        )
+        .route(
+            "/vendor/leaflet/leaflet.js",
+            get(|| async {
+                asset(
+                    include_str!("../web/vendor/leaflet/leaflet.js"),
+                    "text/javascript; charset=utf-8",
+                )
+            }),
+        )
         .route("/ping", get(|| async { StatusCode::NO_CONTENT }))
         .route("/api/summary", get(summary))
+        .route("/api/sync-photos", post(sync_photos))
         .route("/api/day/{date}", get(day))
         .route("/api/route/{id}", get(route))
         .route("/route-file/{id}", get(route_file))
