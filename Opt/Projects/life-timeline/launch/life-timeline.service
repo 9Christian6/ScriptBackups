@@ -1,0 +1,8 @@
+[Unit]
+Description=Life Timeline photo, journal and walking route viewer
+
+[Service]
+ExecStart=%h/Opt/Projects/life-timeline/target/release/life-timeline
+Restart=on-failure
+RestartSec=3
+UMask=0077

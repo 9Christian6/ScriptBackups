@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Life Timeline</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/">Life Timeline</a>
+    <nav aria-label="Timeline views">
+      <button type="button" data-view="timeline" aria-current="page">Timeline</button>
+      <button type="button" data-view="photos">Photos</button>
+      <button type="button" data-view="journal">Journal</button>
+      <button type="button" data-view="walks">Walks</button>
+    </nav>
+    <a class="calendar" href="http://127.0.0.1:4000/calendar/" target="_blank" rel="noopener noreferrer">Calendar ↗</a>
+  </aside>
+  <main>
+    <header class="masthead">
+      <div>
+        <h1 id="page-title">Timeline</h1>
+        <p id="counts"></p>
+      </div>
+      <label id="jump" hidden><span>Jump to month</span><select id="month-select" aria-label="Jump to month"></select></label>
+    </header>
+    <div id="status" role="status">Indexing your library…</div>
+    <div id="timeline"></div>
+    <button id="older" type="button" hidden>Load older months</button>
+  </main>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <header class="detail-header">
+      <h2 id="detail-title"></h2>
+      <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    </header>
+    <div id="detail-content"></div>
+  </dialog>
+  <dialog id="viewer" aria-labelledby="viewer-title">
+    <header class="viewer-header">
+      <span id="viewer-title"></span>
+      <a id="media-original" download>Original ↓</a>
+      <form method="dialog"><button class="close" aria-label="Close photo viewer">×</button></form>
+    </header>
+    <div class="stage">
+      <button id="previous" type="button" aria-label="Previous photo">‹</button>
+      <div id="media-display"></div>
+      <button id="next" type="button" aria-label="Next photo">›</button>
+    </div>
+    <footer id="viewer-links"></footer>
+  </dialog>
+</body>
+</html>
